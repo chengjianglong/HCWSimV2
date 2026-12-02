@@ -3,7 +3,7 @@
 #   conda env create -f environment.yml
 #   ~/anaconda3/envs/worldsim/bin/python -m venv .venv
 #   .venv/bin/pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cu124
-#   .venv/bin/pip install numpy pyyaml tensorboard pytest matplotlib pillow imageio-ffmpeg pyarrow
+#   .venv/bin/pip install numpy pyyaml tensorboard pytest matplotlib pillow imageio-ffmpeg pyarrow mujoco trimesh
 name: worldsim
 channels: [pytorch, nvidia, conda-forge]
 dependencies:
@@ -19,3 +19,5 @@ dependencies:
       - pillow            # scripts/make_demo_video.py
       - imageio-ffmpeg    # demo media and videos
       - pyarrow           # LeRobot parquet export
+      - mujoco            # humanoid robots: models, IK, whole-body physics (worldsim/robots, worldsim/wbc)
+      - trimesh           # robot link meshes -> glTF for Blender

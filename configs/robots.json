@@ -1,0 +1,419 @@
+{
+ "_doc": [
+  "Humanoid robots that can share the world with the digital humans. scripts/fetch_robots.py downloads the open models",
+  "into assets/robots/<id>/ (not in git) and generates the approximations with scripts/gen_approx_humanoid.py.",
+  "source: GitHub repo + ref, the dirs/files to copy (paths kept relative to the repo root) and the license.",
+  "approximation: true = no official model exists; a generic humanoid built to the publicly reported height, mass,",
+  "  DoF and speed. It carries no logos or trade dress and is NOT the real machine.",
+  "mjcf.physics: the model the locomotion controller runs on; mjcf.visual: the (fuller) model rendered and used for IK.",
+  "agent: per-body parameters for the kinematic world env (worldsim/env.py), overriding the human defaults.",
+  "cameras: sensor mounts on the robot, in the frame of `body` (MuJoCo body name of mjcf.visual): pos [m], pitch [deg,",
+  "  down is negative], hfov [deg]. ee: end-effector bodies (left, right) for IK in the kitchen.",
+  "locomotion: pretrained low-level walking policy, when the maker publishes one; otherwise train_loco.py trains one.",
+  "render (optional): rgba overrides the model's own link colours in Blender (dark parts stay dark)."
+ ],
+ "human": {
+  "agent": {
+   "radius": 0.25,
+   "max_speed": 1.5,
+   "min_speed": -0.3,
+   "accel": 2.5,
+   "max_turn": 2.5,
+   "turn_accel": 10.0,
+   "social_dist": 0.8,
+   "stride": 1.4
+  }
+ },
+ "robots": {
+  "unitree_g1": {
+   "maker": "Unitree Robotics",
+   "model": "G1",
+   "approximation": false,
+   "source": {
+    "repo": "unitreerobotics/unitree_rl_gym",
+    "ref": "main",
+    "license": "BSD-3-Clause",
+    "dirs": [
+     "resources/robots/g1_description"
+    ],
+    "skip": [
+     "images/"
+    ],
+    "files": [
+     "LICENSE",
+     "deploy/pre_train/g1/motion.pt",
+     "deploy/deploy_mujoco/configs/g1.yaml"
+    ]
+   },
+   "mjcf": {
+    "physics": "resources/robots/g1_description/g1_12dof.xml",
+    "visual": "resources/robots/g1_description/g1_29dof_with_hand.xml"
+   },
+   "specs": {
+    "height": 1.32,
+    "mass": 35.0,
+    "max_speed": 2.0,
+    "dof": 29,
+    "hands": "Dex3-1 (7 DoF)"
+   },
+   "agent": {
+    "radius": 0.22,
+    "max_speed": 1.0,
+    "min_speed": -0.2,
+    "accel": 1.2,
+    "max_turn": 1.5,
+    "turn_accel": 5.0,
+    "social_dist": 0.8,
+    "stride": 0.8
+   },
+   "cameras": [
+    {
+     "name": "head",
+     "body": "torso_link",
+     "pos": [
+      0.06,
+      0.0,
+      0.43
+     ],
+     "pitch": -35,
+     "hfov": 87,
+     "sensor": "realsense_d435i"
+    },
+    {
+     "name": "left_wrist",
+     "body": "left_wrist_yaw_link",
+     "pos": [
+      0.08,
+      0.0,
+      0.04
+     ],
+     "pitch": -20,
+     "hfov": 90
+    },
+    {
+     "name": "right_wrist",
+     "body": "right_wrist_yaw_link",
+     "pos": [
+      0.08,
+      0.0,
+      0.04
+     ],
+     "pitch": -20,
+     "hfov": 90
+    }
+   ],
+   "ee": {
+    "left": "left_wrist_yaw_link",
+    "right": "right_wrist_yaw_link"
+   },
+   "locomotion": {
+    "type": "unitree_rl_gym",
+    "policy": "deploy/pre_train/g1/motion.pt",
+    "config": "deploy/deploy_mujoco/configs/g1.yaml"
+   }
+  },
+  "unitree_h1": {
+   "maker": "Unitree Robotics",
+   "model": "H1",
+   "approximation": false,
+   "source": {
+    "repo": "unitreerobotics/unitree_rl_gym",
+    "ref": "main",
+    "license": "BSD-3-Clause",
+    "dirs": [
+     "resources/robots/h1"
+    ],
+    "skip": [],
+    "files": [
+     "LICENSE",
+     "deploy/pre_train/h1/motion.pt",
+     "deploy/deploy_mujoco/configs/h1.yaml"
+    ],
+    "extra": [
+     {
+      "repo": "google-deepmind/mujoco_menagerie",
+      "ref": "main",
+      "license": "BSD-3-Clause (Unitree)",
+      "dirs": [
+       "unitree_h1/assets"
+      ],
+      "files": [
+       "unitree_h1/h1.xml",
+       "unitree_h1/LICENSE"
+      ]
+     }
+    ]
+   },
+   "mjcf": {
+    "physics": "resources/robots/h1/h1.xml",
+    "visual": "unitree_h1/h1.xml"
+   },
+   "specs": {
+    "height": 1.8,
+    "mass": 47.0,
+    "max_speed": 3.3,
+    "dof": 19,
+    "hands": "none (optional Inspire hands)"
+   },
+   "agent": {
+    "radius": 0.28,
+    "max_speed": 1.2,
+    "min_speed": -0.2,
+    "accel": 1.2,
+    "max_turn": 1.5,
+    "turn_accel": 5.0,
+    "social_dist": 0.9,
+    "stride": 1.0
+   },
+   "cameras": [
+    {
+     "name": "head",
+     "body": "torso_link",
+     "pos": [
+      0.08,
+      0.0,
+      0.62
+     ],
+     "pitch": -35,
+     "hfov": 87,
+     "sensor": "realsense_d435i"
+    }
+   ],
+   "ee": {
+    "left": "left_elbow_link",
+    "right": "right_elbow_link"
+   },
+   "locomotion": {
+    "type": "unitree_rl_gym",
+    "policy": "deploy/pre_train/h1/motion.pt",
+    "config": "deploy/deploy_mujoco/configs/h1.yaml"
+   }
+  },
+  "agibot_x1": {
+   "maker": "AgiBot",
+   "model": "X1",
+   "approximation": false,
+   "source": {
+    "repo": "AgibotTech/agibot_x1_infer",
+    "ref": "main",
+    "license": "MulanPSL-2.0",
+    "dirs": [
+     "src/module/sim_module/model"
+    ],
+    "skip": [],
+    "files": [
+     "LICENSE.txt",
+     "src/module/control_module/policy/rl_walk_leg.onnx",
+     "src/module/control_module/cfg/rl_x1_sim.yaml"
+    ]
+   },
+   "mjcf": {
+    "physics": "src/module/sim_module/model/mjcf/xyber_x1_flat.xml",
+    "visual": "src/module/sim_module/model/mjcf/xyber_x1_flat.xml"
+   },
+   "specs": {
+    "height": 1.3,
+    "mass": 33.0,
+    "max_speed": 1.0,
+    "dof": 29,
+    "hands": "none in the open model"
+   },
+   "agent": {
+    "radius": 0.22,
+    "max_speed": 0.8,
+    "min_speed": -0.2,
+    "accel": 1.0,
+    "max_turn": 1.2,
+    "turn_accel": 4.0,
+    "social_dist": 0.8,
+    "stride": 0.7
+   },
+   "cameras": [
+    {
+     "name": "head",
+     "body": "link_lumbar_pitch",
+     "pos": [
+      0.08,
+      0.0,
+      0.45
+     ],
+     "pitch": -35,
+     "hfov": 90
+    }
+   ],
+   "ee": {
+    "left": "link_left_wrist_roll",
+    "right": "link_right_wrist_roll"
+   },
+   "locomotion": {
+    "type": "train",
+    "note": "the published ONNX walker needs AgiBot's 66-step history and parallel-ankle filter; train_loco.py trains a MuJoCo-native one instead"
+   },
+   "render": {
+    "rgba": [
+     0.86,
+     0.87,
+     0.88,
+     1.0
+    ],
+    "note": "the open MJCF colours each link for debugging; render it in a neutral shell colour"
+   }
+  },
+  "figure02_approx": {
+   "maker": "Figure AI (approximation)",
+   "model": "Figure 02 stand-in",
+   "approximation": true,
+   "source": {
+    "generator": "scripts/gen_approx_humanoid.py",
+    "license": "same as this repository"
+   },
+   "mjcf": {
+    "physics": "robot.xml",
+    "visual": "robot.xml"
+   },
+   "specs": {
+    "height": 1.68,
+    "mass": 70.0,
+    "max_speed": 1.2,
+    "dof": 35,
+    "hands": "16 DoF (approximated by a 1-DoF gripper)"
+   },
+   "proportions": {
+    "shoulder_width": 0.46,
+    "hip_width": 0.24,
+    "torso_depth": 0.24,
+    "leg_frac": 0.5
+   },
+   "agent": {
+    "radius": 0.28,
+    "max_speed": 1.2,
+    "min_speed": -0.2,
+    "accel": 1.0,
+    "max_turn": 1.5,
+    "turn_accel": 5.0,
+    "social_dist": 0.9,
+    "stride": 0.9
+   },
+   "cameras": [
+    {
+     "name": "head",
+     "body": "head",
+     "pos": [
+      0.1,
+      0.0,
+      0.05
+     ],
+     "pitch": -30,
+     "hfov": 90
+    },
+    {
+     "name": "left_wrist",
+     "body": "left_wrist",
+     "pos": [
+      0.06,
+      0.0,
+      0.03
+     ],
+     "pitch": -20,
+     "hfov": 90
+    },
+    {
+     "name": "right_wrist",
+     "body": "right_wrist",
+     "pos": [
+      0.06,
+      0.0,
+      0.03
+     ],
+     "pitch": -20,
+     "hfov": 90
+    }
+   ],
+   "ee": {
+    "left": "left_wrist",
+    "right": "right_wrist"
+   },
+   "locomotion": {
+    "type": "train"
+   }
+  },
+  "optimus_approx": {
+   "maker": "Tesla (approximation)",
+   "model": "Optimus Gen 2 stand-in",
+   "approximation": true,
+   "source": {
+    "generator": "scripts/gen_approx_humanoid.py",
+    "license": "same as this repository"
+   },
+   "mjcf": {
+    "physics": "robot.xml",
+    "visual": "robot.xml"
+   },
+   "specs": {
+    "height": 1.73,
+    "mass": 57.0,
+    "max_speed": 1.3,
+    "dof": 39,
+    "hands": "11 DoF (approximated by a 1-DoF gripper)"
+   },
+   "proportions": {
+    "shoulder_width": 0.44,
+    "hip_width": 0.22,
+    "torso_depth": 0.22,
+    "leg_frac": 0.51
+   },
+   "agent": {
+    "radius": 0.27,
+    "max_speed": 1.0,
+    "min_speed": -0.2,
+    "accel": 1.0,
+    "max_turn": 1.5,
+    "turn_accel": 5.0,
+    "social_dist": 0.9,
+    "stride": 0.8
+   },
+   "cameras": [
+    {
+     "name": "head",
+     "body": "head",
+     "pos": [
+      0.1,
+      0.0,
+      0.03
+     ],
+     "pitch": -30,
+     "hfov": 90
+    },
+    {
+     "name": "left_wrist",
+     "body": "left_wrist",
+     "pos": [
+      0.06,
+      0.0,
+      0.03
+     ],
+     "pitch": -20,
+     "hfov": 90
+    },
+    {
+     "name": "right_wrist",
+     "body": "right_wrist",
+     "pos": [
+      0.06,
+      0.0,
+      0.03
+     ],
+     "pitch": -20,
+     "hfov": 90
+    }
+   ],
+   "ee": {
+    "left": "left_wrist",
+    "right": "right_wrist"
+   },
+   "locomotion": {
+    "type": "train"
+   }
+  }
+ }
+}
