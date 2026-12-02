@@ -326,6 +326,36 @@ tools/blender/blender -b -P blender/render_rollout.py -- --rollout renders/robot
 `evaluate.py --robots N --robot-pool ...` puts robots into any checkpoint's world. A human-only policy also drives
 them, within each robot's own limits, but it was never trained to give people a wider berth.
 
+**Results** (`runs/world_robots`): 80 generations, warm-started from the human world policy. It ran on one GPU
+(population 4, 128 worlds), alongside other jobs, in about 12.5 hours. The curriculum's slowest gate was the
+human–robot contact rate (≤ 0.2%). Robots joined at these generations:
+
+| Stage | Robots (pool) | Reached at gen |
+|---|---|---|
+| 1 | 1 G1 | 0 |
+| 2 | 2 of G1 / H1 / X1 | 15 |
+| 3 | 3 of all five | 47 |
+| 4 | 4 of all five | 77 |
+
+Benchmark of `best.pt` (gen 79) at the last stage: 6 people, 4 robots, 8 cars, 64 worlds, 60 s, kinematic robots.
+
+| | Success | Goals / min | Collision rate | Human–robot contact | Within 1.2 m of a person |
+|---|---|---|---|---|---|
+| People | 94% | 3.7 | 2.0% | – | – |
+| Robots | 88% | 2.7 | 2.3% | 0.24% | 29% of steps |
+
+On the same benchmark with 10 people and no robots, the fine-tuned policy keeps its human skills. Against the
+human-only `runs/world/best.pt` on the world with the kitchen:
+
+| Policy | Success | Goals / min | Collision rate |
+|---|---|---|---|
+| Fine-tuned (`runs/world_robots`) | 98.4% | 4.7 | 1.7% |
+| Human-only (`runs/world`) | 98.1% | 4.9 | 4.0% |
+
+Robots are slower (≈0.76 m/s against 0.98 m/s for people), which accounts for most of their lower goal rate. The
+4-robot stage had only three generations of training, so a longer run should improve it further
+(`train.py --resume runs/world_robots --generations 120`).
+
 ### Physics: robots walking in MuJoCo
 `evaluate.py --physics` closes the loop between the navigation policy and the robots' walkers:
 1. Every 0.05 s, the policy picks each robot's speed and turn rate.
@@ -336,10 +366,14 @@ them, within each robot's own limits, but it was never trained to give people a 
 The rollout records the robots' joint angles, which the renderer replays. Robots without a walker stay kinematic.
 
 ```bash
-.venv/bin/python evaluate.py --ckpt runs/world/best.pt --agents 6 --robots 2 --robot-pool unitree_g1 unitree_h1 \
+.venv/bin/python evaluate.py --ckpt runs/world_robots/best.pt --agents 8 --robots 2 --robot-pool unitree_g1 unitree_h1 \
     --physics --device cpu --out renders/phys.npz
 .venv/bin/python train_loco.py agibot_x1            # a walker for robots without one (CPU threads, hours)
 ```
+
+Example run: `runs/world_robots/best.pt` steering two Unitree H1s in MuJoCo among 6 people, 30 s (seed 2). No falls;
+the walkers tracked the commanded speed to 0.06 m/s and turn rate to 0.13 rad/s; a robot touched a person in 3 of 600
+steps. That run is one sample; the kinematic benchmark above is the measured one.
 
 <p align="center">
   <a href="docs/media/robots_world.mp4"><img src="docs/media/robots_world.gif" width="640" alt="A Unitree G1 walking through the world among people, followed by the camera"></a>
