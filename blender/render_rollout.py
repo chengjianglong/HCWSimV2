@@ -11,6 +11,10 @@ avatars animated with mocap; use --engine cycles for realistic skin/hair.
 World rollouts (house + garden + street, from configs/world.json) open assets/world.blend and also
 animate the cars; the aerial/cutaway/street/garden cameras exist only there.
 
+Rollouts with humanoid robots (evaluate.py --robots ...) render each robot from its model (blender/robots.py;
+run scripts/fetch_robots.py first): kinematic rollouts play the robot's gait library, physics rollouts
+(evaluate.py --physics) replay the MuJoCo joint angles. --follow picks the agent the follow camera tracks.
+
 Always also saves the animated scene as a .blend next to --out (open it in Blender to explore).
 """
 import argparse
@@ -64,15 +68,15 @@ def goal_markers(data, col, start):
             _fcurve(act, "location", k, frames, data["goal"][:, i, k], interp="CONSTANT")
 
 
-def follow_camera(scene, data, start, target, subtarget="spine", back=1.6, height=1.75):
+def follow_camera(scene, data, start, target, subtarget="spine", back=1.6, height=1.75, agent=0):
     from build_human import _fcurve
     cam = bpy.data.cameras.new("cam_follow")
     cam.lens = 18
     co = C.link(bpy.data.objects.new("cam_follow", cam))
-    pos = data["pos"][:, 0]
+    pos = data["pos"][:, agent]
     k = 15  # smooth over ~0.75 s
     sm = np.stack([np.convolve(np.pad(pos[:, j], (k, k), mode="edge"), np.ones(2 * k + 1) / (2 * k + 1), "valid") for j in (0, 1)], -1)
-    yaw = np.unwrap(data["yaw"][:, 0])
+    yaw = np.unwrap(data["yaw"][:, agent])
     yaw = np.convolve(np.pad(yaw, (k, k), mode="edge"), np.ones(2 * k + 1) / (2 * k + 1), "valid")
     camxy = sm - back * np.stack([np.cos(yaw), np.sin(yaw)], -1)
     x0, y0, x1, y1 = data["bounds"]
@@ -85,7 +89,9 @@ def follow_camera(scene, data, start, target, subtarget="spine", back=1.6, heigh
     _fcurve(act, "location", 1, frames, camxy[:, 1])
     _fcurve(act, "location", 2, frames, np.full(len(pos), height))
     tr = co.constraints.new("TRACK_TO")
-    tr.target, tr.subtarget = target, subtarget
+    tr.target = target
+    if subtarget:
+        tr.subtarget = subtarget
     tr.track_axis, tr.up_axis = "TRACK_NEGATIVE_Z", "UP_Y"
     return co
 
@@ -110,6 +116,7 @@ def main():
     ap.add_argument("--realism", choices=["auto", "photo", "procedural"], default="auto",
                     help="scene to render: the photo-asset build (assets/photoreal) when it exists, or the procedural one")
     ap.add_argument("--avatars", nargs="*", help="Rocketbox avatar names (default: all downloaded, in order)")
+    ap.add_argument("--follow", type=int, default=0, help="agent index for --camera follow (default 0)")
     a = ap.parse_args(C.script_args())
     data = {}
     with np.load(a.rollout, allow_pickle=True) as npz:
@@ -149,23 +156,43 @@ def main():
     import rocketbox as RBX
     kind = a.humans or ("rocketbox" if RBX.available_avatars() else "mannequin")
     humans = C.get_collection("humans")
-    rigs, follow_bone = [], "spine"
+    body = [str(b) for b in data["body"]] if "body" in data else ["human"] * N
+    people = [i for i in range(N) if body[i] == "human"]
+    rigs, follow_bone = [None] * N, ["spine"] * N
     if kind == "rocketbox":
         cast = a.avatars or RBX.available_avatars()
-        if not cast:
+        if not cast and people:
             raise SystemExit("no Rocketbox avatars: run python scripts/fetch_rocketbox.py")
-        for i in range(N):
-            ao = RBX.import_avatar(cast[i % len(cast)], humans, f"human{i}")
+        for k, i in enumerate(people):
+            ao = RBX.import_avatar(cast[k % len(cast)], humans, f"human{i}")
             root = C.empty(f"human{i}_root", collection=humans)
             RBX.animate(ao, root, data["pos"][:T, i], data["yaw"][:T, i], float(data["dt"]))
-            rigs.append(ao)
-        follow_bone = "Bip01 Spine2"
+            rigs[i], follow_bone[i] = ao, "Bip01 Spine2"
     else:
-        for i in range(N):
+        for i in people:
             ao = make_human(f"human{i}", outfit=i, collection=humans)
             bake_motion(ao, data["pos"][:T, i], data["yaw"][:T, i], data["joints"][:T, i])
-            rigs.append(ao)
-    print(f"[render] humans: {kind} x {N}")
+            rigs[i] = ao
+    bots = [i for i in range(N) if body[i] != "human"]
+    if bots:
+        import robots as RB
+        missing = sorted({body[i] for i in bots} - set(RB.available()))
+        if missing:
+            raise SystemExit(f"robot models missing for {missing}: run python scripts/fetch_robots.py")
+        rcol = C.get_collection("robots")
+        for i in bots:
+            rb = RB.import_robot(body[i], f"robot{i}", rcol)
+            if "robot_base" in data and data["robot_base"].shape[1] > i and not np.isnan(data["robot_base"][0, i, 0]):
+                nj = int(data["robot_nq"][i])
+                RB.animate_robot(rb, base=data["robot_base"][:T, i], qpos=data["robot_qpos"][:T, i, :nj],
+                                 joint_names=[str(n) for n in data["robot_joints"][i][:nj]])
+            else:
+                RB.animate_robot(rb, pos=data["pos"][:T, i], yaw=data["yaw"][:T, i], dt=float(data["dt"]))
+            rigs[i] = rb["root"]
+            follow_bone[i] = None
+        print(f"[render] robots: {[body[i] for i in bots]}")
+    N_people = len(people)
+    print(f"[render] humans: {kind} x {N_people}")
     a.engine = a.engine or ("cycles" if kind == "rocketbox" else "eevee")
     if "car_pos" in data:
         from cars import animate_car, build_car
@@ -196,11 +223,12 @@ def main():
         open_roof()
         scene.camera = cam
     elif a.camera == "follow":
+        f = a.follow
         if world:  # third-person from above the walls, roof off
             open_roof()
-            scene.camera = follow_camera(scene, data, 1, rigs[0], follow_bone, back=3.2, height=4.2)
+            scene.camera = follow_camera(scene, data, 1, rigs[f], follow_bone[f], back=3.2, height=4.2, agent=f)
         else:
-            scene.camera = follow_camera(scene, data, 1, rigs[0], follow_bone)
+            scene.camera = follow_camera(scene, data, 1, rigs[f], follow_bone[f], agent=f)
     elif a.camera in ("house", "kitchen"):
         # house: elevated from the east, roof off, over the kitchen into the living room through the door.
         # kitchen: a corner camera just under the kitchen ceiling, looking at the door to the living room.

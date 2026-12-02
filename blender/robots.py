@@ -101,7 +101,8 @@ def import_robot(rid, name, collection=None):
                 o.matrix_parent_inverse.identity()
                 o.matrix_basis = src.matrix_world.copy()
     root["robot"] = rid
-    return dict(root=root, joints=joints, tree=tree, name=name)
+    return dict(root=root, joints=joints, tree=tree, name=name,
+                frames={b["name"]: f for b, f in zip(tree["bodies"], frames)})
 
 
 def pose_joints(robot, names, q):
@@ -115,7 +116,7 @@ def pose_joints(robot, names, q):
                 je.location = list(jpos + axis * float(v))
 
 
-def _key_joints(robot, names, Q, frames):
+def key_joints(robot, names, Q, frames):
     """Q [T, J] joint angles -> quaternion/location fcurves on the joint empties."""
     for k, n in enumerate(names):
         if n not in robot["joints"]:
@@ -210,7 +211,7 @@ def animate_robot(robot, pos=None, yaw=None, dt=None, base=None, qpos=None, join
         names, Q, xyz, rpy = gait_motion(robot["tree"]["robot"], np.asarray(pos), np.asarray(yaw), float(dt))
     frames = np.arange(T, dtype=np.float32) + frame_start
     _key_root(robot["root"], frames, xyz, rpy)
-    _key_joints(robot, names, Q, frames)
+    key_joints(robot, names, Q, frames)
 
 
 def head_body(rid):

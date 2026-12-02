@@ -94,6 +94,26 @@ def load_cfg(args):
     return cfg
 
 
+def warm_start(cfg, run_dir):
+    """cfg['init_from'] -> run_dir/init.pt with the observation size of this config's first curriculum stage."""
+    from worldsim import world_spec
+    from worldsim.env import obs_dim
+    from worldsim.policy import widen_inputs
+    ck = torch.load(os.path.join(ROOT, cfg["init_from"]), map_location="cpu", weights_only=False)
+    stage = cfg["curriculum"]["stages"][0]
+    env_cfg = {**cfg.get("env", {}), **{k: v for k, v in stage.items() if k != "n_agents"}}
+    kind = "world" if world_spec.is_world(os.path.join(ROOT, cfg["spec"])) else "room"
+    want = obs_dim(env_cfg, kind)
+    if want != ck["cfg"]["obs_dim"]:
+        ck = widen_inputs(ck, want)
+    else:
+        ck = {k: v for k, v in ck.items() if k != "opt"}
+    path = os.path.join(run_dir, "init.pt")
+    torch.save(ck, path)
+    print(f"[train] warm start from {cfg['init_from']} (obs {ck.get('widened_from', want)} -> {want})")
+    return dict(path=path, hidden=ck["cfg"]["hidden"])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=os.path.join(ROOT, "configs", "default.yaml"))
@@ -123,6 +143,11 @@ def main():
         rng0 = random.Random(cfg["seed"])
         state = dict(gen=0, stage=0, archive=[], best=None,
                      members=[pbt.init_member(i, cfg["ppo"], cfg["policy"]["hidden"], rng0) for i in range(cfg["population"])])
+        if cfg.get("init_from"):  # warm start every member from a trained policy (inputs widened if needed)
+            init = warm_start(cfg, run_dir)
+            for m in state["members"]:
+                m["ckpt"], m["hidden"] = init["path"], init["hidden"]
+                m["lineage"] = [f"g0:init<-{cfg['init_from']}"]
 
     if args.resume:  # re-score stored elites with the current fitness function (it may have changed)
         from worldsim.ppo import score
@@ -188,6 +213,7 @@ def main():
                 tb.add_scalar(f"best/{k}", v, gen)
             tb.add_scalar("curriculum/stage", state["stage"], gen)
             tb.add_scalar("curriculum/n_agents", stage["n_agents"], gen)
+            tb.add_scalar("curriculum/n_robots", stage.get("n_robots", 0), gen)
             if "n_cars" in stage:
                 tb.add_scalar("curriculum/n_cars", stage["n_cars"], gen)
 
@@ -196,7 +222,9 @@ def main():
             advanced = False
             if (bm["success"] >= th["success"] and bm["collision_rate"] <= th["collision_rate"]
                     and bm["goals_per_min"] >= th.get("goals_per_min", 0.0)
-                    and bm.get("car_hit_rate", 0.0) <= th.get("car_hit_rate", 1.0) and state["stage"] < len(stages) - 1):
+                    and bm.get("car_hit_rate", 0.0) <= th.get("car_hit_rate", 1.0)
+                    and bm.get("human_robot_contact_rate", 0.0) <= th.get("human_robot_contact_rate", 1.0)
+                    and bm.get("robot_success", 1.0) >= th.get("robot_success", 0.0) and state["stage"] < len(stages) - 1):
                 state["stage"] += 1
                 advanced = True
 
@@ -219,6 +247,8 @@ def main():
                   f"best=m{best_id} score={bm['score']:.2f} success={bm['success']:.2f} goals/min={bm['goals_per_min']:.1f} "
                   f"coll={bm['collision_rate']:.3f}"
                   + (f" cars={stage.get('n_cars')} car_hit={bm['car_hit_rate']:.4f} jaywalk={bm['jaywalk_rate']:.3f}" if "car_hit_rate" in bm else "")
+                  + (f" robots={stage.get('n_robots')} r_success={bm['robot_success']:.2f} r_goals/min={bm['robot_goals_per_min']:.1f}"
+                     f" hr_contact={bm['human_robot_contact_rate']:.4f}" if "robot_success" in bm else "")
                   + f" | exploit {losers}<-{winners}"
                   + (f" | distill m{distilled}" if distilled is not None else "") + (" | CURRICULUM UP" if advanced else ""),
                   flush=True)

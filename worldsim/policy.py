@@ -72,3 +72,21 @@ class ActorCritic(nn.Module):
         net = ActorCritic(**ck["cfg"]).to(device)
         net.load_state_dict(ck["state"])
         return net
+
+
+def widen_inputs(ck, obs_dim):
+    """Checkpoint with extra observation inputs appended at the end (e.g. env body_obs): the new input columns of the
+    first actor/critic layers are zero and their normaliser is the identity, so the policy acts exactly as before
+    until training uses the new inputs. Optimizer state is dropped."""
+    old = ck["cfg"]["obs_dim"]
+    if obs_dim < old:
+        raise ValueError(f"cannot shrink obs_dim {old} -> {obs_dim}")
+    st = {k: v.clone() for k, v in ck["state"].items()}
+    extra = obs_dim - old
+    for k in ("actor.0.weight", "critic.0.weight"):
+        st[k] = torch.cat([st[k], torch.zeros(st[k].shape[0], extra, dtype=st[k].dtype)], 1)
+    st["norm.mean"] = torch.cat([st["norm.mean"], torch.zeros(extra)])
+    st["norm.var"] = torch.cat([st["norm.var"], torch.ones(extra)])
+    out = {k: v for k, v in ck.items() if k not in ("opt", "state", "cfg")}
+    return dict(out, cfg=dict(ck["cfg"], obs_dim=obs_dim), state=st, widened_from=old)
+
