@@ -24,6 +24,7 @@ import sys
 
 import bpy
 import numpy as np
+from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as C  # noqa: E402
@@ -88,6 +89,16 @@ def follow_camera(scene, data, start, target, subtarget="spine", back=1.6, heigh
     _fcurve(act, "location", 0, frames, camxy[:, 0])
     _fcurve(act, "location", 1, frames, camxy[:, 1])
     _fcurve(act, "location", 2, frames, np.full(len(pos), height))
+    # a camera above the walls can pass through a tree canopy (black frames): hide those canopies from camera rays
+    # only (they still cast shadows)
+    cam_pts = np.c_[camxy, np.full(len(camxy), height)]
+    for o in bpy.data.objects:
+        if o.type != "MESH" or "canopy" not in o.name:
+            continue
+        bb = np.array([o.matrix_world @ Vector(c) for c in o.bound_box])
+        lo, hi = bb.min(0) - 0.4, bb.max(0) + 0.4
+        if np.any(np.all((cam_pts >= lo) & (cam_pts <= hi), axis=1)):
+            o.visible_camera = False
     tr = co.constraints.new("TRACK_TO")
     tr.target = target
     if subtarget:

@@ -45,13 +45,17 @@ the self-improvement loop, the training results and two multi-view egocentric ch
 | [**Aerial view**](docs/media/world_aerial.mp4) | [**Room mode** (Cycles)](docs/media/room_corner.mp4) |
 | <img src="docs/media/world_aerial.gif" width="400" alt="Aerial view of the whole lot and street with traffic"> | <img src="docs/media/room.gif" width="400" alt="Three Rocketbox avatars walking between furniture in the living room"> |
 | The whole lot: the house and its kitchen, fenced garden, front yard, sidewalks, two-lane street and bus stop. | The original living-room task with photo-realistic Microsoft Rocketbox avatars, path-traced in Cycles. |
+| [**Humanoid robots in the world**](docs/media/robots_world.mp4) | [**A robot chops the apple**](docs/media/robots_kitchen.mp4) |
+| <img src="docs/media/robots_world.gif" width="400" alt="Unitree G1 and H1 walking under MuJoCo physics among people"> | <img src="docs/media/robots_kitchen.gif" width="400" alt="Unitree G1 chopping an apple, head camera and scene camera"> |
+| Unitree G1 and H1 walk in MuJoCo with their makers' walking policies, steered by the navigation policy among people. See [Humanoid robots](#humanoid-robots). | The kitchen task done by a Unitree G1, from its head camera and a scene camera; arms by MuJoCo IK. |
 
 <p align="center">
   <img src="docs/media/world_top.jpg" width="760" alt="Top-down orthographic map of the world">
   <br><sub>Top-down map (<code>--camera top</code>): the house is cut open (living room on the left, kitchen on the right), the garden is to the north and the street to the south.</sub>
 </p>
 
-Re-create all of these, including the demo video, from your own checkpoints with `scripts/make_demo_media.sh`.
+Re-create all of these, including the demo video, from your own checkpoints with `scripts/make_demo_media.sh`
+(and the robot media with `scripts/make_robot_media.sh`).
 It renders the photo-real scenes with Cycles; `DEVICE=cpu scripts/make_demo_media.sh` renders on the CPU instead
 (about 5 h on a 20-thread Xeon, ~8 GB RAM), e.g. while the GPUs are busy training. To re-cut only the video from existing renders, run `scripts/make_demo_video.py`.
 
@@ -338,9 +342,10 @@ The rollout records the robots' joint angles, which the renderer replays. Robots
 ```
 
 <p align="center">
-  <img src="docs/media/robots_world.jpg" width="760" alt="A Unitree H1 walking in the back garden under MuJoCo physics">
-  <br><sub>A Unitree H1 walking in MuJoCo with Unitree's own walking policy, steered by the navigation policy
-  through the garden; Cycles render (procedural scene) of the recorded joint angles.</sub>
+  <a href="docs/media/robots_world.mp4"><img src="docs/media/robots_world.gif" width="640" alt="A Unitree G1 walking through the world among people, followed by the camera"></a>
+  <br><sub>A Unitree G1 and an H1 walking in MuJoCo with Unitree's own walking policies, steered by the navigation
+  policy among people; the grey Figure 02 stand-in has no walker yet and moves kinematically. The renderer replays
+  the recorded joint angles (Cycles, procedural world). <a href="docs/media/robots_world.mp4">MP4</a></sub>
 </p>
 
 ### Robot egocentric data
@@ -361,8 +366,13 @@ tools/blender/blender -b -P blender/gen_ego_episodes.py -- --body unitree_g1 --o
 ```
 
 <p align="center">
-  <img src="docs/media/robots_kitchen.jpg" width="860" alt="A Unitree G1 chopping an apple, seen from its head camera and from a scene camera">
-  <br><sub>A Unitree G1 doing the chopping task: its head camera (left) and a fixed scene camera (right).</sub>
+  <a href="docs/media/robots_kitchen.mp4"><img src="docs/media/robots_kitchen.gif" width="640" alt="A Unitree G1 chopping an apple, seen from its head camera and from a scene camera"></a>
+  <br><sub>A Unitree G1 chopping the apple: its head camera (left) and a fixed scene camera (right), photo-real
+  kitchen. <a href="docs/media/robots_kitchen.mp4">MP4</a></sub>
+</p>
+<p align="center">
+  <img src="docs/media/robots_kitchen_bodies.jpg" width="860" alt="The same moment of the same episode done by a person, a Unitree G1 and the Figure 02 stand-in">
+  <br><sub>The same moment of the same episode (seed 3) done by a person, a Unitree G1 and the Figure 02 stand-in.</sub>
 </p>
 
 ### Export to robot simulators
@@ -573,4 +583,6 @@ Re-create these with the quick-start commands.
 - GPU utilisation is about 30% because the small simulation kernels are launch-bound. Raising `num_worlds`
   gives more samples nearly for free, and `torch.compile` or CUDA graphs on `env.step` is the next speed-up.
 - Room and world policies aren't interchangeable, because their observations differ (43 vs 59 numbers).
+- Sharing the GPUs with other jobs: `train.py --gpus 0 --num-worlds 128 --population 4 --eval-worlds 32` sizes a
+  run to the free memory (about 0.75 GB on one GPU), and `DEVICE=cpu` renders the media on the CPU.
 - `download.blender.org` blocks scripted downloads, so the installer falls back to official mirrors and checks SHA-256.
