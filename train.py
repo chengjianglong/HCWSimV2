@@ -91,6 +91,11 @@ def load_cfg(args):
         cfg["pbt"].update(distill_every=2, distill_steps=30)
     if args.generations is not None:
         cfg["generations"] = args.generations
+    for k in ("gpus", "num_worlds", "population"):  # size the run to the hardware that is free
+        if getattr(args, k) is not None:
+            cfg[k] = getattr(args, k)
+    if args.eval_worlds is not None:
+        cfg["eval"]["worlds"] = args.eval_worlds
     return cfg
 
 
@@ -121,6 +126,10 @@ def main():
     ap.add_argument("--smoke", action="store_true")
     ap.add_argument("--resume")
     ap.add_argument("--name")
+    ap.add_argument("--gpus", type=int, nargs="+", help="override the config's GPUs, e.g. --gpus 0")
+    ap.add_argument("--num-worlds", type=int, help="override num_worlds (fewer = less GPU memory)")
+    ap.add_argument("--population", type=int, help="override the PBT population size")
+    ap.add_argument("--eval-worlds", type=int, help="override eval.worlds")
     args = ap.parse_args()
 
     from worldsim import pbt
