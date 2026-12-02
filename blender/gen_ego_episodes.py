@@ -2,7 +2,7 @@
 
     tools/blender/blender -b -P blender/gen_ego_episodes.py -- --out data/ego_raw --episodes 20 --seed 0
         [--start 0] [--engine eevee|cycles] [--res 256] [--fps 10] [--samples 8] [--device gpu|cpu] [--fisheye] [--views head ...]
-        [--scene kitchen|house]
+        [--scene kitchen|house] [--body human|unitree_g1|unitree_h1|agibot_x1|figure02_approx|optimus_approx]
 
 --scene kitchen (default) uses the standalone kitchen, assets/kitchen.blend (blender/build_kitchen.py). --scene house
 uses the integrated house, assets/world.blend (blender/build_world.py), where the same kitchen is joined to the living
@@ -13,6 +13,10 @@ in one multi-view pass. Output per episode:
 
     <out>/episode_000123/<view>/000000.png ...   one folder per camera
     <out>/episode_000123/episode.json             instruction, fps, per-frame hand/knife/camera poses, phases
+
+--body <robot> has a humanoid robot (configs/robots.json; run scripts/fetch_robots.py) do the same task with the same
+seed-for-seed scene and timeline (blender/chop_robot.py), filmed by the robot's own cameras plus the fixed ones;
+episode.json then also holds the robot's joint angles per frame (`qpos`, `joint_names`) for joint-space policies.
 
 scripts/ego_to_lerobot.py and scripts/ego_to_vlaqwen.py turn these into training datasets.
 """
@@ -209,9 +213,14 @@ def run_episode(idx, a, spec, out_root):
     others = [c for c in colors if c != color]
     distract = [others[int(rng.integers(len(others)))] for _ in range(int(rng.integers(0, 4)))]
     jb = T["board"]["jitter"]
-    ep = chop.Episode(
-        spec, rng,
-        avatar=FEMALE[int(rng.integers(len(FEMALE)))] if not a.avatar else a.avatar,
+    avatar = FEMALE[int(rng.integers(len(FEMALE)))] if not a.avatar else a.avatar
+    robot = a.body != "human"
+    if robot:
+        import chop_robot
+        make = lambda **kw: chop_robot.RobotEpisode(spec, rng, robot=a.body, **kw)  # noqa: E731
+    else:
+        make = lambda **kw: chop.Episode(spec, rng, avatar=avatar, **kw)  # noqa: E731
+    ep = make(
         apple_color=color,
         n_cuts=int(rng.integers(T["cuts"][0], T["cuts"][1] + 1)),
         chop_hz=float(rng.uniform(*T["chop_hz"])),
@@ -223,8 +232,12 @@ def run_episode(idx, a, spec, out_root):
     )
     ep.build()
     info = ep.animate()
-    rig = ego_rig.Rig(ep.arm, ep.work, C.get_collection("ego_rig"), res=a.res, rng=rng, jitter=not a.no_jitter,
-                      fisheye=a.fisheye)
+    if robot:
+        rig = ego_rig.RobotRig(ep.robot, ep.entry["cameras"], ep.work, C.get_collection("ego_rig"), res=a.res, rng=rng,
+                               jitter=not a.no_jitter)
+    else:
+        rig = ego_rig.Rig(ep.arm, ep.work, C.get_collection("ego_rig"), res=a.res, rng=rng, jitter=not a.no_jitter,
+                          fisheye=a.fisheye)
     step = chop.FPS // a.fps
     sampled = list(range(1, info["n_frames"] + 1, step))
     frames = []
@@ -235,20 +248,28 @@ def run_episode(idx, a, spec, out_root):
             continue
         tip = ep.knife.matrix_world @ __import__("mathutils").Vector(ep.knife["tip"])
         g_r, g_l = ep.gripper[f - 1]
+        if robot:
+            hands = dict(right_hand=ep.hand_pose("right", f), left_hand=ep.hand_pose("left", f))
+            err = dict(right=round(ep.ik_error("right", f) * g_r, 4), left=round(ep.ik_error("left", f) * g_l, 4))
+        else:
+            hands = dict(right_hand=hand_pose(ep.arm, "R"), left_hand=hand_pose(ep.arm, "L"))
+            err = dict(right=round(chop.ik_error(ep.arm, "R", ep.targets["R"][0]) * g_r, 4),
+                       left=round(chop.ik_error(ep.arm, "L", ep.targets["L"][0]) * g_l, 4))
         frames.append(dict(
             frame_index=len(frames), scene_frame=f, timestamp=(f - 1) / chop.FPS, phase=ep.timeline[f - 1],
-            right_hand=hand_pose(ep.arm, "R"), left_hand=hand_pose(ep.arm, "L"),
-            grip=dict(right=round(g_r, 4), left=round(g_l, 4)), knife_tip=list(tip),
-            ik_err=dict(right=round(chop.ik_error(ep.arm, "R", ep.targets["R"][0]) * g_r, 4),
-                        left=round(chop.ik_error(ep.arm, "L", ep.targets["L"][0]) * g_l, 4)),
+            **hands, grip=dict(right=round(g_r, 4), left=round(g_l, 4)), knife_tip=list(tip), ik_err=err,
             cameras={n: ego_rig.cam_to_world_cv(m) for n, m in mats.items()},
+            **({"qpos": [round(v, 5) for v in ep.ik["qpos"][f - 1]]} if robot else {}),
         ))
     for cam in rig.cams.values():
         for fc in cam.animation_data.action.fcurves:
             for k in fc.keyframe_points:
                 k.interpolation = "LINEAR"
 
-    views = a.views or ego_rig.VIEWS
+    all_views = rig.views if robot else ego_rig.VIEWS
+    views = a.views or all_views
+    if set(views) - set(all_views):
+        sys.exit(f"--views {sorted(set(views) - set(all_views))} not on this body; it has {all_views}")
     setup_render(sc, a, views)
     ep_dir = os.path.join(out_root, f"episode_{idx:06d}")
     tmp = os.path.join(ep_dir, "_render")
@@ -271,6 +292,10 @@ def run_episode(idx, a, spec, out_root):
         intrinsics={v: rig.intrinsics(v) for v in views}, camera_convention="opencv cam-to-world (x right, y down, z fwd)",
         task=dict(apple_color=color, n_cuts=ep.n_cuts, pieces=ep.n_cuts + 1, chop_hz=ep.hz, apple_radius=ep.radius,
                   distractors=distract, avatar=ep.avatar, cook_x=ep.cook_x, clip_start=ep.clip_start),
+        embodiment=a.body,
+        **(dict(robot=dict(joint_names=ep.ik["joint_names"], arm_joints=ep.ik["arm_joints"],
+                           hand_joints=ep.ik["hand_joints"], base=ep.ik["base"], tool_offset=ep.ik["tool_offset"],
+                           approximation=ep.entry["approximation"])) if robot else {}),
         render=dict(engine=a.engine, res=a.res, samples=a.samples, seconds=round(t_render, 1)),
         scene=a.scene, scene_origin=list(a.origin), realism="photo" if pbr.ENABLED else "procedural", domain=domain,
         frames=frames,
@@ -300,7 +325,9 @@ def main():
     ap.add_argument("--samples", type=int, default=8)
     ap.add_argument("--device", choices=["gpu", "cpu"], default="gpu", help="Cycles device (default: gpu)")
     ap.add_argument("--fisheye", action="store_true", help="equisolid fisheye head camera (Cycles only)")
-    ap.add_argument("--views", nargs="*", choices=ego_rig.VIEWS)
+    ap.add_argument("--views", nargs="*", help=f"cameras to render (human: {ego_rig.VIEWS}; robots: their own "
+                    "cameras from configs/robots.json + the scene_* ones)")
+    ap.add_argument("--body", default="human", help="who chops: human (Rocketbox cook) or a robot id from configs/robots.json")
     ap.add_argument("--avatar", help="force one Rocketbox avatar")
     ap.add_argument("--no-jitter", action="store_true", help="exact rig mounts (no per-episode offsets)")
     ap.add_argument("--no-render", action="store_true", help="poses only (fast check)")

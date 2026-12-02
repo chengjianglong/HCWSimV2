@@ -3,6 +3,7 @@ and damped-least-squares inverse kinematics with joint limits.
 """
 import functools
 import json
+import os
 
 import mujoco
 import numpy as np
@@ -12,7 +13,16 @@ from .registry import load_registry, robot_path
 
 def load_spec(rid, which="visual"):
     """MjSpec of the robot alone: the world-body geoms (floor planes), lights and cameras of the maker's file go."""
-    spec = mujoco.MjSpec.from_file(robot_path(rid, which))
+    path = robot_path(rid, which)
+    spec = mujoco.MjSpec.from_file(path)
+    # absolute asset paths, so the spec still compiles once attached to a scene or written out with to_xml()
+    base = spec.modelfiledir or os.path.dirname(path)
+    for items, sub in ((spec.meshes, spec.meshdir), (spec.textures, spec.texturedir), (spec.hfields, "")):
+        for it in items:
+            if it.file and not os.path.isabs(it.file):
+                it.file = os.path.normpath(os.path.join(base, sub or "", it.file))
+    spec.meshdir = spec.texturedir = ""
+    spec.option.timestep = 0.002  # the scenes' rate; avoids attach conflicts with makers' files (X1 uses 0.001)
     wb = spec.worldbody
     for g in list(wb.geoms):
         spec.delete(g)
@@ -127,11 +137,35 @@ class RobotModel:
         b = self.m.body(name).id
         return self.d.xpos[b].copy(), self.d.xquat[b].copy()
 
-    def ik(self, targets, qpos, joints=None, iters=100, damping=1e-2, tol=2e-3, rot_weight=0.3, step=0.8):
-        """Damped least squares. targets: {body: (pos[3], quat_wxyz[4] or None)} in world coordinates.
+    def tool_offset(self, body, qpos=None):
+        """A hand's working point in `body`'s frame: the centre of the geoms of the body and everything below it
+        (the palm/fingers), so IK puts the middle of the hand -- not the wrist joint -- on a target."""
+        m, d = self.m, self.d
+        self.fk(self.home() if qpos is None else qpos)
+        mujoco.mj_forward(m, d)
+        b = m.body(body).id
+        sub = {b}
+        for i in range(b + 1, m.nbody):
+            if m.body_parentid[i] in sub:
+                sub.add(i)
+        pts = [d.geom_xpos[g] for g in range(m.ngeom) if m.geom_bodyid[g] in sub]
+        if not pts:
+            return np.zeros(3)
+        R = d.xmat[b].reshape(3, 3)
+        return R.T @ (np.mean(pts, 0) - d.xpos[b])
+
+    def point(self, body, offset):
+        b = self.m.body(body).id
+        return self.d.xpos[b] + self.d.xmat[b].reshape(3, 3) @ np.asarray(offset)
+
+    def ik(self, targets, qpos, joints=None, iters=100, damping=1e-2, tol=2e-3, rot_weight=0.3, step=0.8,
+           offsets=None):
+        """Damped least squares. targets: {body: (pos[3], quat_wxyz[4] or None)} in world coordinates; offsets:
+        {body: point in the body frame} to put on the target instead of the body origin (see tool_offset).
         joints: names of the joints IK may move (default: every non-root joint). The base stays where qpos puts it.
         Returns (qpos, max position error [m])."""
         m, d = self.m, self.d
+        offsets = offsets or {}
         q = qpos.copy()
         sel = np.arange(len(self.joints)) if joints is None else np.array([self.joint_names.index(j) for j in joints])
         cols, qa = self.dadr[sel], self.qadr[sel]
@@ -143,8 +177,9 @@ class RobotModel:
             rows, es, perr = [], [], 0.0
             for name, (p, quat) in targets.items():
                 b = m.body(name).id
-                mujoco.mj_jacBody(m, d, jp, jr, b)
-                e = np.asarray(p) - d.xpos[b]
+                pt = self.point(name, offsets.get(name, np.zeros(3)))
+                mujoco.mj_jac(m, d, jp, jr, pt, b)
+                e = np.asarray(p) - pt
                 perr = max(perr, float(np.linalg.norm(e)))
                 rows.append(jp[:, cols].copy())
                 es.append(e)

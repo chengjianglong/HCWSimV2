@@ -153,7 +153,7 @@ class TrainedWalker:
         place(d, self.slot, self.rid, self.spec.default, xy, yaw)
 
     def reset(self):
-        self.action = np.zeros(len(self.spec.joint_names), dtype=np.float32)
+        self.action = np.zeros(self.spec.act_dim, dtype=np.float32)
         self.target = self.spec.default.copy()
         self.k, self.t = 0, 0.0
 
@@ -164,7 +164,7 @@ class TrainedWalker:
             o = sp.observation(omega, quat, cmd, d.qpos[s.qadr], d.qvel[s.dadr], self.action, self.t)
             a, _, _ = self.net.act(torch.as_tensor(o, dtype=torch.float32)[None], deterministic=True)
             self.action = a.numpy()[0]
-            self.target = sp.default + sp.action_scale * np.clip(self.action, -1, 1)
+            self.target = sp.targets(self.action)
         d.ctrl[s.act] = np.clip((self.target - d.qpos[s.qadr]) * sp.kp - d.qvel[s.dadr] * sp.kd, sp.tau_lo, sp.tau_hi)
         self.k += 1
         self.t += dt

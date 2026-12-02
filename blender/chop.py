@@ -335,6 +335,11 @@ class Episode:
 
     # --- scene objects
     def build(self):
+        self.build_props()
+        self.build_cook()
+
+    def build_props(self):
+        """Work frame, board, sliceable apple, knife and the fruit bowl's distractor apples."""
         T, rng = self.task, self.rng
         counter = next(f for f in self.spec["furniture"] if f["name"] == T["counter"])
         front_y = counter["center"][1] - counter["size"][1] / 2
@@ -373,7 +378,9 @@ class Episode:
             rr = rng.uniform(0.035, 0.06)
             whole_apple(f"bowl_apple{i}", self.col, rng.uniform(0.034, 0.042), T["apple"]["colors"][cname], rng,
                         (bowl["at"][0] + rr * math.cos(a), bowl["at"][1] + rr * math.sin(a), bowl["at"][2] + 0.02))
-        # cook
+
+    def build_cook(self):
+        """The Rocketbox cook, her IK targets and gaze target."""
         self.cook_root = C.empty("cook_root", (0, 0, 0), math.pi, self.col)  # rocketbox faces -y
         self.cook_root.parent = self.work
         self.arm = RB.import_avatar(self.avatar, self.col, "cook")
@@ -391,8 +398,8 @@ class Episode:
         bpy.context.view_layer.update()
 
     # --- motion
-    def animate(self):
-        rng, sc = self.rng, bpy.context.scene
+    def _body_clip(self):
+        """The cook's body: the Rocketbox worktop clip as an NLA strip."""
         info = RB.load_clip(BODY_CLIP)
         ad = self.arm.animation_data_create()
         tr = ad.nla_tracks.new()
@@ -405,6 +412,11 @@ class Episode:
         strip.frame_start, strip.frame_end = 1, 1 + BODY_WINDOW[1] - s0
         strip.extrapolation = "HOLD"
 
+    def schedule(self):
+        """The task timeline, shared by the human and robot cooks: per-time knife pose, left-hand claw pose and
+        phase durations (in the work frame). Draws from self.rng in a fixed order."""
+        from types import SimpleNamespace
+        rng, sc = self.rng, bpy.context.scene
         Wm = self.work.matrix_world.copy()
         bt = self.board_top
         ax, ay = self.apple_xy
@@ -490,6 +502,21 @@ class Episode:
 
         def ramp(t, t0, dur):
             return smooth((t - t0) / dur)
+        return SimpleNamespace(Wm=Wm, n_frames=n_frames, d=d, period=period, knife_pose=knife_pose, claw_pose=claw_pose,
+                               cut_done=cut_done, ramp=ramp, t_reach0=t_reach0, t_grasp0=t_grasp0, t_lift0=t_lift0,
+                               t_chop0=t_chop0, t_end_chop=t_end_chop, t_ret0=t_ret0, t_rel0=t_rel0, t_retr0=t_retr0,
+                               ax=ax, ay=ay, bt=bt)
+
+    def animate(self):
+        rng = self.rng
+        self._body_clip()
+        S = self.schedule()
+        Wm, n_frames, d, period = S.Wm, S.n_frames, S.d, S.period
+        knife_pose, claw_pose, cut_done, ramp = S.knife_pose, S.claw_pose, S.cut_done, S.ramp
+        t_reach0, t_grasp0, t_lift0, t_chop0 = S.t_reach0, S.t_grasp0, S.t_lift0, S.t_chop0
+        t_ret0, t_rel0, t_retr0 = S.t_ret0, S.t_rel0, S.t_retr0
+        ax, ay, bt = S.ax, S.ay, S.bt
+        ad = self.arm.animation_data
 
         import ego_rig
         cal = ego_rig.calibrate(self.arm, ("Bip01 Head", "Bip01 Spine2"))

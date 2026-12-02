@@ -79,7 +79,7 @@ def record(rid, speeds, seconds=6.0, settle=2.0):
     from ..wbc.controllers import make_controller, yaw_of
     from .model import load_spec
     spec = load_spec(rid, "physics")
-    spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_PLANE, size=[0, 0, 0.05])
+    spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_PLANE, size=[0, 0, 0.05], contype=1, conaffinity=1)
     m = spec.compile()
     d = mujoco.MjData(m)
     ctl = make_controller(rid, m)

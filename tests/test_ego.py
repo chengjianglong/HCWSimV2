@@ -114,11 +114,17 @@ def test_both_hands_shapes():
 
 
 # ------------------------------------------------------------------ exporters
-def write_raw(root, n_eps=2, n=12, res=16):
+def write_raw(root, n_eps=2, n=12, res=16, robot=None):
     rng = np.random.default_rng(1)
     for e in range(n_eps):
         m = fake_meta(n=n + e)
         m["episode_index"] = e
+        if robot:  # a robot episode: embodiment + joint angles per frame
+            names = ["r_shoulder", "r_elbow", "r_wrist", "l_shoulder", "l_elbow", "l_wrist", "r_hand", "waist"]
+            m["embodiment"] = robot
+            m["robot"] = dict(joint_names=names, arm_joints=names[:6], hand_joints={"right": ["r_hand"], "left": []})
+            for i, f in enumerate(m["frames"]):
+                f["qpos"] = [0.01 * i * (k + 1) for k in range(len(names))]
         if e:
             m["instruction"] = "slice the green apple on the cutting board"
         d = os.path.join(root, f"episode_{e:06d}")
@@ -172,3 +178,21 @@ def test_lerobot_export(tmp_path):
     assert [e["length"] for e in eps] == [12, 13]
     stats = json.load(open(out / "meta" / "stats.json"))
     assert len(stats["action"]["q99"]) == 7
+
+
+def test_lerobot_export_robot(tmp_path):
+    pytest.importorskip("pyarrow.parquet")
+    import pyarrow.parquet as pq
+    raw, out = tmp_path / "raw", tmp_path / "lr"
+    write_raw(str(raw), robot="unitree_g1")
+    run("ego_to_lerobot.py", "--raw", str(raw), "--out", str(out))
+    info = json.load(open(out / "meta" / "info.json"))
+    assert info["robot_type"] == "unitree_g1"
+    f = info["features"]["observation.state.joints"]
+    assert f["shape"] == [7] and f["names"][-1] == "r_hand"  # 6 arm joints + the right hand; the waist is not in it
+    t = pq.read_table(out / "data" / "chunk-000" / "episode_000000.parquet").to_pydict()
+    s, a = np.array(t["observation.state.joints"]), np.array(t["action.joints"])
+    assert np.allclose(a[:-1], s[1:]) and np.allclose(s[3, 1], 0.06)  # action = next frame's joint angles
+    st = json.load(open(out / "meta" / "stats.json"))
+    assert len(st["action.joints"]["mean"]) == 7
+

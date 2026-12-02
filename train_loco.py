@@ -1,0 +1,92 @@
+"""Train a robot's low-level walker (velocity tracking in MuJoCo, CPU) with PPO, for robots that have no published
+walking policy (AgiBot X1's needs AgiBot's runtime; the Figure 02 / Optimus stand-ins have none).
+
+    python train_loco.py agibot_x1                       # full run (~3-5 h on 16 CPU threads)
+    python train_loco.py figure02_approx --updates 20    # quick check
+    python train_loco.py unitree_g1 --updates 3000       # works for any robot, also the ones with a pretrained walker
+
+Writes runs/loco_<robot>/walker.pt (picked up by worldsim.wbc.controllers.make_controller, so evaluate.py --physics
+then walks the robot in MuJoCo), history.jsonl and TensorBoard logs. When done it re-records the robot's gait
+library (assets/robots/<id>/gait.npz) from the new walker, for rendering kinematic rollouts.
+"""
+import argparse
+import json
+import os
+import time
+
+import torch
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+
+HP = dict(lr=5e-4, gamma=0.99, lam=0.95, clip=0.2, ent_coef=0.005, vf_coef=1.0, epochs=5, minibatches=4,
+          rollout_len=24, max_grad_norm=1.0, target_kl=0.02, selfplay_frac=0.0)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("robot")
+    ap.add_argument("--envs", type=int, default=1024)
+    ap.add_argument("--updates", type=int, default=4000)
+    ap.add_argument("--threads", type=int, help="MuJoCo threads (default: CPU count - 4)")
+    ap.add_argument("--hidden", type=int, default=256)
+    ap.add_argument("--layers", type=int, default=3)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--resume", action="store_true", help="continue from runs/loco_<robot>/walker.pt")
+    ap.add_argument("--out", help="default runs/loco_<robot>")
+    ap.add_argument("--no-gait", action="store_true", help="do not re-record the gait library at the end")
+    a = ap.parse_args()
+
+    from torch.utils.tensorboard import SummaryWriter
+
+    from worldsim.policy import ActorCritic
+    from worldsim.ppo import PPOTrainer
+    from worldsim.wbc.loco_env import LocoEnv
+
+    torch.manual_seed(a.seed)
+    torch.set_num_threads(8)
+    out = a.out or os.path.join(ROOT, "runs", f"loco_{a.robot}")
+    os.makedirs(out, exist_ok=True)
+    env = LocoEnv(a.robot, a.envs, a.threads, a.seed)
+    path = os.path.join(out, "walker.pt")
+    if a.resume and os.path.exists(path):
+        net = ActorCritic.from_checkpoint(path)
+    else:
+        net = ActorCritic(env.obs_dim, env.act_dim, a.hidden, a.layers, init_log_std=-1.0)
+    tr = PPOTrainer(net, env, HP)
+    tb = SummaryWriter(os.path.join(out, "tb"))
+    print(f"[loco] {a.robot}: obs {env.obs_dim} act {env.act_dim} envs {a.envs} threads {env.nthread} -> {out}", flush=True)
+    t0 = time.time()
+    best = None
+    for u in range(1, a.updates + 1):
+        env.reset_stats()
+        logs = tr.train(1)
+        s = env.summary()
+        logs.update(s)
+        for k, v in logs.items():
+            tb.add_scalar(f"loco/{k}", v, u)
+        if u % 10 == 0 or u == a.updates:
+            line = dict(update=u, minutes=round((time.time() - t0) / 60, 1), steps=u * HP["rollout_len"] * a.envs,
+                        **{k: round(v, 4) for k, v in logs.items()})
+            with open(os.path.join(out, "history.jsonl"), "a") as f:
+                f.write(json.dumps(line) + "\n")
+            print(f"[loco {u:5d}] {line['minutes']:6.1f} min  reward {logs['mean_reward']:.4f}  falls/min "
+                  f"{s['falls_per_min']:.2f}  err v {s['track_err_v']:.3f} w {s['track_err_w']:.3f}  "
+                  f"sps {logs['sps']:.0f}", flush=True)
+        if u % 50 == 0 or u == a.updates:
+            ck = net.checkpoint(robot=a.robot, update=u, metrics=s, hp=HP)
+            torch.save(ck, path + ".tmp")
+            os.replace(path + ".tmp", path)
+            # keep the steadiest walker seen so far (fewest falls, then best tracking)
+            key = (s["falls_per_min"], s["track_err_v"] + 0.5 * s["track_err_w"])
+            if best is None or key < best:
+                best = key
+                torch.save(ck, os.path.join(out, "walker_best.pt"))
+    tb.close()
+    print(f"[loco] done in {(time.time() - t0) / 3600:.2f} h -> {path}")
+    if not a.no_gait:
+        from worldsim.robots import gait
+        gait.main([a.robot])
+
+
+if __name__ == "__main__":
+    main()

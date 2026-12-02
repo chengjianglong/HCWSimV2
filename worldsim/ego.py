@@ -13,6 +13,10 @@ for t -> t+1 are both expressed in the head frame at t, so head motion is not mi
 
 The both-hands variants (`state_both` [20], `action_both` [14]) use [pos, 6D rotation] per hand plus both grips,
 and [dpos, drot axis-angle, grip] per hand.
+
+Robot episodes (gen_ego_episodes.py --body <robot>) log the same hand poses (the hand's tool point) plus the robot's
+joint angles; `joint_state_actions` gives the joint-space pair: state = arm + hand joint angles at t, action = the
+same joints' targets at t+1 (absolute positions, as most humanoid VLA heads command).
 """
 import numpy as np
 
@@ -138,6 +142,16 @@ def both_hands(meta, ref="head"):
         gs.append(grips(meta, hand)[:, None])
     state = np.concatenate(states + gs, 1)
     return state.astype(np.float32), np.concatenate(acts, 1).astype(np.float32)
+
+
+def joint_state_actions(meta):
+    """Robot episodes: (state [T, J], action [T, J], joint names) over the arm and hand joints."""
+    rb = meta["robot"]
+    names = rb["arm_joints"] + rb["hand_joints"]["right"] + rb["hand_joints"]["left"]
+    idx = [rb["joint_names"].index(n) for n in names]
+    q = np.array([f["qpos"] for f in meta["frames"]], np.float64)[:, idx]
+    nxt = np.concatenate([q[1:], q[-1:]], 0)
+    return q.astype(np.float32), nxt.astype(np.float32), names
 
 
 def stats(x):
