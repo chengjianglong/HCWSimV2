@@ -25,7 +25,9 @@ policies, distillation of the best policies into new students, and an automatic 
 The learned trajectories go back into Blender, where photo-realistic Microsoft Rocketbox avatars
 walk them with motion-captured gaits. Results are rendered as videos or saved as `.blend` and `.bvh` files.
 The same kitchen also produces first-person, multi-camera data of a woman chopping an apple, for training
-vision-language-action (VLA) models.
+vision-language-action (VLA) models. [Humanoid robots](#humanoid-robots) can share the world too: Unitree G1 and
+H1, AgiBot X1, and stand-ins for Figure 02 and Tesla Optimus. They walk among the people, under MuJoCo physics,
+chop the apple with their own cameras, and export to MuJoCo and Isaac Sim.
 
 ## Demos
 All clips are rollouts from trained checkpoints (no scripted paths): every person picks its own next goal, plans a route
@@ -82,12 +84,13 @@ evaluate.py ─► renders/*.npz (humans + cars, + .bvh) ─► blender/render_r
 ./scripts/install_blender.sh                              # portable Blender 4.2 LTS -> tools/blender
 python3 scripts/fetch_rocketbox.py                         # photo-realistic avatars + mocap (~540 MB, MIT)
 python3 scripts/fetch_assets.py                            # photo-scanned textures, models, HDRI skies (~1.8 GB, CC0)
+.venv/bin/python scripts/fetch_robots.py                   # humanoid robot models (~140 MB, optional)
 tools/blender/blender -b -P blender/build_kitchen.py       # ego kitchen (optional)
 tools/blender/blender -b -P blender/build_world.py         # house + garden + street (+ world_layout.json)
 tools/blender/blender -b -P blender/build_room.py          # living room (+ room_layout.json)
 tools/blender/blender -b -P blender/build_human.py         # assets/human.blend (simple mannequin rig, optional)
 
-.venv/bin/python -m pytest -q tests                       # 35 tests (room + world + ego + realism)
+.venv/bin/python -m pytest -q tests                       # 61 tests (room + world + ego + realism + robots)
 
 # World: house + garden + street with traffic
 .venv/bin/python train.py --config configs/world.yaml --smoke --generations 2   # ~1 min check on both GPUs
@@ -270,6 +273,112 @@ under their licences. Run it on the procedural and the photo-real datasets to se
     --sim procedural=data/ego_raw photoreal=data/ego_photo --sensor realistic --out gap.json
 ```
 
+## Humanoid robots
+Humanoid robots can share the world with the digital humans, walk in it under physics, do the kitchen task with
+their own cameras, and be exported to robot simulators.
+
+<p align="center">
+  <img src="docs/media/robots_lineup.jpg" width="860" alt="Five humanoid robots side by side: Unitree G1, Unitree H1, AgiBot X1 and two grey generic stand-ins">
+  <br><sub>Unitree G1, Unitree H1 and AgiBot X1 from their makers' open models; the two grey robots are generic
+  stand-ins built to the published size of Figure 02 and Tesla Optimus Gen 2, which have no public models.</sub>
+</p>
+
+| id | Robot | Model source (license) | Height, mass | DoF | Walker in MuJoCo |
+|---|---|---|---|---|---|
+| `unitree_g1` | Unitree G1 | [unitree_rl_gym](https://github.com/unitreerobotics/unitree_rl_gym) (BSD-3) | 1.32 m, 35 kg | 29 + Dex3 hands | Unitree's pretrained policy |
+| `unitree_h1` | Unitree H1 | unitree_rl_gym + [mujoco_menagerie](https://github.com/google-deepmind/mujoco_menagerie) (BSD-3) | 1.80 m, 47 kg | 19 | Unitree's pretrained policy |
+| `agibot_x1` | AgiBot X1 | [agibot_x1_infer](https://github.com/AgibotTech/agibot_x1_infer) (Mulan PSL v2) | 1.30 m, 33 kg | 29 | `train_loco.py` |
+| `figure02_approx` | Figure 02 **stand-in** | generated (`scripts/gen_approx_humanoid.py`) | 1.68 m, 70 kg | 33 | `train_loco.py` |
+| `optimus_approx` | Optimus Gen 2 **stand-in** | generated | 1.73 m, 57 kg | 33 | `train_loco.py` |
+
+The stand-ins are generic humanoids with the publicly reported height, mass and proportions, a generic joint layout
+(waist 3, neck 2, arms 7 + a parallel gripper, legs 6) and no logos or styling. They are not models of the real
+machines. AgiBot publishes a walking policy too, but it needs AgiBot's runtime (66-step history, parallel-ankle
+filter), so X1 gets a MuJoCo-native walker from `train_loco.py` like the stand-ins.
+
+```bash
+.venv/bin/pip install mujoco trimesh
+.venv/bin/python scripts/fetch_robots.py            # models (~140 MB) -> assets/robots/, stand-ins, Blender export
+.venv/bin/python -m worldsim.robots.gait            # gait libraries for rendering (recorded in MuJoCo where a walker exists)
+```
+`configs/robots.json` holds every robot's source, specs, world-env parameters (radius, speed and turn limits,
+personal space), camera mounts and hand links. `worldsim/robots/` loads the models in MuJoCo (standing pose,
+forward and inverse kinematics) and exports each robot to Blender as one glTF per link plus its kinematic tree
+(`blender/robots.py` builds and animates it).
+
+### In the world, with the people
+The last `n_robots` agent slots of the world env are robots, drawn from `robot_pool` at every reset. Each agent has
+its own radius, speed and turn limits, acceleration and personal space. Robots also pay for coming within
+1.2 m of a person (`r_robot_social`), so they learn to give way, and the PBT score penalises a robot touching a
+person as heavily as a car hit. With `env.body_obs`, every agent sees its own body and whether each neighbour is a
+robot. One policy drives everyone.
+
+```bash
+# fine-tune the human world policy with robots joining stage by stage (warm start, widened inputs)
+.venv/bin/python train.py --config configs/world_robots.yaml --name world_robots
+.venv/bin/python evaluate.py --ckpt runs/world_robots/best.pt --agents 9 --robots 3 --out renders/robots.npz
+tools/blender/blender -b -P blender/render_rollout.py -- --rollout renders/robots.npz --camera follow --follow 8
+```
+`evaluate.py --robots N --robot-pool ...` puts robots into any checkpoint's world. A human-only policy also drives
+them, within each robot's own limits, but it was never trained to give people a wider berth.
+
+### Physics: robots walking in MuJoCo
+`evaluate.py --physics` closes the loop between the navigation policy and the robots' walkers:
+1. Every 0.05 s, the policy picks each robot's speed and turn rate.
+2. Each robot's walker tracks them in MuJoCo (500 Hz physics, 50 Hz walker). The MuJoCo scene holds the
+   world's colliders at their real heights, with the people and cars as moving obstacles.
+3. Each robot's measured pose and speed go back into the env.
+
+The rollout records the robots' joint angles, which the renderer replays. Robots without a walker stay kinematic.
+
+```bash
+.venv/bin/python evaluate.py --ckpt runs/world/best.pt --agents 6 --robots 2 --robot-pool unitree_g1 unitree_h1 \
+    --physics --device cpu --out renders/phys.npz
+.venv/bin/python train_loco.py agibot_x1            # a walker for robots without one (CPU threads, hours)
+```
+
+<p align="center">
+  <img src="docs/media/robots_world.jpg" width="760" alt="A Unitree H1 walking in the back garden under MuJoCo physics">
+  <br><sub>A Unitree H1 walking in MuJoCo with Unitree's own walking policy, steered by the navigation policy
+  through the garden; Cycles render (procedural scene) of the recorded joint angles.</sub>
+</p>
+
+### Robot egocentric data
+`gen_ego_episodes.py --body <robot>` has a robot do the kitchen task:
+- **Same episode as the human.** For a given seed, the kitchen, apple, cuts and timeline are identical to the
+  human episode, so human and robot episodes pair up.
+- **Arms.** The robot stands at the counter. Its arms come from MuJoCo IK (`worldsim/robots/ik_traj.py`): the
+  centre of the right hand follows the knife handle, the left hand holds the apple, and the hands close on the
+  same grip signal.
+- **Cameras.** The robot films with its own cameras (`cameras` in `configs/robots.json`, e.g. the G1's head
+  depth camera and wrist cameras) plus the three fixed scene cameras.
+- **Data.** `episode.json` also holds the joint angles of every frame. `scripts/ego_to_lerobot.py` adds
+  joint-space `observation.state.joints` and `action.joints` columns and sets `robot_type` to the robot id.
+
+```bash
+tools/blender/blender -b -P blender/gen_ego_episodes.py -- --body unitree_g1 --out data/ego_raw_g1 --episodes 20
+.venv/bin/python scripts/ego_to_lerobot.py --raw data/ego_raw_g1 --out data/ego_lerobot_g1
+```
+
+<p align="center">
+  <img src="docs/media/robots_kitchen.jpg" width="860" alt="A Unitree G1 chopping an apple, seen from its head camera and from a scene camera">
+  <br><sub>A Unitree G1 doing the chopping task: its head camera (left) and a fixed scene camera (right).</sub>
+</p>
+
+### Export to robot simulators
+```bash
+.venv/bin/python scripts/export_mjcf.py --spec configs/world.json --robots unitree_g1 --out export/world_mjcf
+.venv/bin/python scripts/export_mjcf.py --rollout renders/phys.npz --out export/phys_mjcf   # + keyframes
+python -m mujoco.viewer --mjcf export/phys_mjcf/scene.xml
+tools/blender/blender -b -P scripts/export_usd.py -- --scene world --out export/world_usd  # Isaac Sim
+```
+- **MuJoCo.** The MJCF scene is self-contained: robot meshes are copied next to `scene.xml`, and with
+  `--rollout` it also holds keyframes of the robots, people and cars.
+- **Isaac Sim.** The USD stage (`scene.usda`) layers the Blender visuals (`visual.usdc`, with `--animation` for
+  an animated rollout `.blend`) over a physics layer (`colliders.usda`). The physics layer holds the colliders
+  with `UsdPhysics` collision and a physics scene. Isaac imports the robots themselves from their URDF/MJCF; the
+  paths are in `robots.json` next to the stage.
+
 ## The world (`configs/world.json`)
 The world wraps the room in its surroundings. Coordinates continue from the room's: the origin
 is the living room's inside south-west corner, the street is to the south (−y), and the garden is to the north (+y).
@@ -432,23 +541,29 @@ spinning wheels), keyed from the rollout's car trajectories.
 ## Layout
 ```
 configs/   room.json (the room), world.json (house + garden + street), kitchen.json (the kitchen: ego scene and the house annex), default.yaml (room training), world.yaml (world training),
-           assets.json (photo-scanned textures, models and HDRIs per slot)
+           assets.json (photo-scanned textures, models and HDRIs per slot), robots.json (humanoid robots), world_robots.yaml (humans + robots)
 blender/   build_room.py, build_world.py, build_kitchen.py, build_human.py, rocketbox.py, cars.py, render_rollout.py, common.py
            chop.py (chopping task + arm IK), ego_rig.py (camera rig), gen_ego_episodes.py (ego data generator),
-           pbr.py (photo materials, HDRI sky), models.py (real models fitted in the JSON boxes, scattering)
+           pbr.py (photo materials, HDRI sky), models.py (real models fitted in the JSON boxes, scattering),
+           robots.py (robots from their export), chop_robot.py (a robot does the chopping task)
 worldsim/  room_spec, world_spec, layout, nav, traffic, sensors, env, gait, skeleton, policy, ppo, pbt, selfplay, distill, export,
-           ego (egocentric state/action maths), sensor (simulated real cameras)
+           ego (egocentric state/action maths), sensor (simulated real cameras),
+           robots/ (registry, MuJoCo models + IK, Blender export, gait library, kitchen IK trajectories),
+           wbc/ (MuJoCo scene, walkers, closed-loop runner, walker training env)
 tests/     test_room.py (room, PPO, PBT, export), test_world.py (routes, crossing, traffic, car hits, world export),
            test_ego.py (kitchen spec, ego state/actions, LeRobot and vla-qwen exports),
-           test_realism.py (asset manifest, camera sensor geometry, gap metric)
+           test_realism.py (asset manifest, camera sensor geometry, gap metric),
+           test_robots.py (registry, models, IK, robot-aware env, warm start, physics scene, walkers, MJCF export)
 scripts/   install_blender.sh, fetch_rocketbox.py, make_demo_media.sh (README media), make_demo_video.py (demo.mp4), plot_training.py,
            gen_ego_data.sh, ego_to_lerobot.py, ego_to_vlaqwen.py, ego_preview.py,
-           fetch_assets.py (CC0 photo assets), sim2real_metric.py (KID/FID against real frames)
+           fetch_assets.py (CC0 photo assets), sim2real_metric.py (KID/FID against real frames),
+           fetch_robots.py, gen_approx_humanoid.py (robot stand-ins), export_mjcf.py, export_usd.py
 docs/media/  demo.mp4 (project demo) and its thumbnail, demo GIFs, MP4s, stills and training curves shown in this README
-train.py   evaluate.py
+train.py   evaluate.py   train_loco.py (robot walkers)
 ```
 Not in git (see `.gitignore`): `tools/` (Blender), `.venv/`, `runs/` (checkpoints), `renders/`, `data/` (generated datasets),
-`assets/rocketbox/`, `assets/polyhaven/` (downloaded CC0 assets) and `assets/photoreal/` (photo-real scene builds).
+`assets/rocketbox/`, `assets/polyhaven/` (downloaded CC0 assets), `assets/photoreal/` (photo-real scene builds) and
+`assets/robots/` (robot models).
 Re-create these with the quick-start commands.
 
 ## Notes
