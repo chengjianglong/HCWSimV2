@@ -36,6 +36,8 @@ def main():
     ap.add_argument("--init", help="start from this walker checkpoint (e.g. one that balances but does not walk)")
     ap.add_argument("--cmd-start", type=float, default=0.4,
                     help="initial max forward command (m/s), raised by 0.1 whenever tracking is good; <= 0: full range")
+    ap.add_argument("--cmd-gate", type=float, default=0.7,
+                    help="widen the command range when the robot reaches this share of the commanded speed")
     ap.add_argument("--no-gait", action="store_true", help="do not re-record the gait library at the end")
     a = ap.parse_args()
 
@@ -80,7 +82,7 @@ def main():
                   f"{s['falls_per_min']:.2f}  err v {s['track_err_v']:.3f} w {s['track_err_w']:.3f}  "
                   f"speed ratio {s['track_moving']:.2f}  cmd<={env.cmd_max:.1f}  sps {logs['sps']:.0f}", flush=True)
         # command curriculum: faster commands once the robot tracks the current range and rarely falls
-        if (u % 10 == 0 and s["track_moving"] > 0.7 and s["falls_per_min"] < 5
+        if (u % 10 == 0 and s["track_moving"] > a.cmd_gate and s["falls_per_min"] < 5
                 and env.cmd_max < env.spec.max_speed - 1e-6):
             env.cmd_max = min(env.spec.max_speed, env.cmd_max + 0.1)
             print(f"[loco {u:5d}] command range -> {env.cmd_max:.1f} m/s", flush=True)
