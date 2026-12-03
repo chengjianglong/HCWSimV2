@@ -151,6 +151,15 @@ def build(rid, procedural_only=False):
         g["stride"] = np.maximum(speeds * g["period"], 0.05)
         g["joints_driven"][idx] = True
         source = "physics"
+        # a walker that saturates below the commanded speed: keep only cycles faster than the previous one
+        # (Blender looks the cycle up by speed, so speeds must increase)
+        keep = [0]
+        for k in range(1, len(speeds)):
+            if speeds[k] > speeds[keep[-1]] + 0.02:
+                keep.append(k)
+        speeds = speeds[keep]
+        for key in ("q", "root_dz", "root_pitch", "root_roll", "stride", "period"):
+            g[key] = g[key][keep]
     path = os.path.join(ROBOT_DIR, rid, "gait.npz")
     np.savez(path, speeds=speeds, joint_names=np.array(rm.joint_names), home=home[rm.qadr], root_height=home[2],
              source=source, **g)

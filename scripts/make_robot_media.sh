@@ -26,9 +26,20 @@ mp4() { "$FF" -v error -y -i "$1" -c:v libx264 -crf 23 -preset slow -pix_fmt yuv
 [ -f $TMP/lineup.png ] || $BL -b -P blender/robot_lineup.py -- $TMP/lineup.png --device $DEVICE --samples 64
 "$FF" -v error -y -i $TMP/lineup.png -q:v 3 $OUT/robots_lineup.jpg
 
-# --- world: G1 + H1 walking in MuJoCo (their own walkers), a Figure 02 stand-in kinematic, 4 people ----------
-[ -f $TMP/world.npz ] || $PY evaluate.py --ckpt "$WORLD_CKPT" --agents 7 --robots 3 --robot-pool unitree_g1 unitree_h1 figure02_approx \
-  --physics --device cpu --steps 300 --seed ${WORLD_SEED:-5} --worlds 4 --bench-steps 50 --out $TMP/world.npz
+# --- world: 4 different robots walking in MuJoCo (each with its walker, if trained), among 6 people ----------
+# robots are drawn with replacement, so try seeds until the G1 and three other bodies are all in the rollout
+if [ ! -f $TMP/world.npz ]; then
+  for SEED in $(seq ${WORLD_SEED:-5} $(( ${WORLD_SEED:-5} + 30 ))); do
+    $PY evaluate.py --ckpt "$WORLD_CKPT" --agents 10 --robots 4 \
+      --robot-pool unitree_g1 unitree_h1 agibot_x1 figure02_approx optimus_approx \
+      --physics --device cpu --steps 300 --seed $SEED --worlds 4 --bench-steps 50 --out $TMP/world_try.npz
+    if $PY -c "
+import numpy as np, sys; b = [str(x) for x in np.load('$TMP/world_try.npz', allow_pickle=True)['body']]
+r = [x for x in b if x != 'human']; sys.exit(0 if 'unitree_g1' in r and len(set(r)) == len(r) else 1)"; then
+      mv $TMP/world_try.npz $TMP/world.npz; echo "[media] world seed $SEED"; break
+    fi
+  done
+fi
 FOLLOW=$($PY -c "
 import numpy as np; d = np.load('$TMP/world.npz', allow_pickle=True); b = list(d['body'])
 print(next((i for i, x in enumerate(b) if x == 'unitree_g1'), len(b) - 1))")

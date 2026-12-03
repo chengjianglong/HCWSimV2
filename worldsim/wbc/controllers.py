@@ -90,7 +90,7 @@ class UnitreeRLGym:
         self.t = 0.0
 
     def home_qpos(self, d, xy=(0.0, 0.0), yaw=0.0):
-        place(d, self.slot, self.rid, self.default, xy, yaw)
+        place(d, self.slot, self.rid, self.default, self.joint_names, xy, yaw)
 
     def control(self, m, d, cmd, dt):
         """Call once per physics step; writes torques into d.ctrl. cmd = (vx, vy, wz) in the body frame."""
@@ -119,12 +119,13 @@ class UnitreeRLGym:
         return (self.t % self.period) / self.period
 
 
-def place(d, slot, rid, joints, xy=(0.0, 0.0), yaw=0.0):
-    """Stand robot `rid` at (x, y) facing yaw with the given joint angles, feet on the floor."""
+def place(d, slot, rid, joints, names, xy=(0.0, 0.0), yaw=0.0):
+    """Stand robot `rid` at (x, y) facing yaw with the given joint angles (for joints `names`, the slot's joints;
+    may be a subset of the robot's, e.g. hinges only), feet on the floor."""
     from ..robots.model import robot_model
     rm = robot_model(rid, "physics")
     q = rm.home()
-    q[rm.qadr] = joints
+    q[rm.qadr[[rm.joint_names.index(n) for n in names]]] = joints
     rm.d.qpos[:] = q
     mujoco.mj_forward(rm.m, rm.d)
     z = q[2] - rm.lowest_point() + 0.005
@@ -150,7 +151,7 @@ class TrainedWalker:
         self.reset()
 
     def home_qpos(self, d, xy=(0.0, 0.0), yaw=0.0):
-        place(d, self.slot, self.rid, self.spec.default, xy, yaw)
+        place(d, self.slot, self.rid, self.spec.default, self.spec.joint_names, xy, yaw)
 
     def reset(self):
         self.action = np.zeros(self.spec.act_dim, dtype=np.float32)
