@@ -291,14 +291,21 @@ their own cameras, and be exported to robot simulators.
 |---|---|---|---|---|---|
 | `unitree_g1` | Unitree G1 | [unitree_rl_gym](https://github.com/unitreerobotics/unitree_rl_gym) (BSD-3) | 1.32 m, 35 kg | 29 + Dex3 hands | Unitree's pretrained policy |
 | `unitree_h1` | Unitree H1 | unitree_rl_gym + [mujoco_menagerie](https://github.com/google-deepmind/mujoco_menagerie) (BSD-3) | 1.80 m, 47 kg | 19 | Unitree's pretrained policy |
-| `agibot_x1` | AgiBot X1 | [agibot_x1_infer](https://github.com/AgibotTech/agibot_x1_infer) (Mulan PSL v2) | 1.30 m, 33 kg | 29 | `train_loco.py` |
-| `figure02_approx` | Figure 02 **stand-in** | generated (`scripts/gen_approx_humanoid.py`) | 1.68 m, 70 kg | 33 | `train_loco.py` |
-| `optimus_approx` | Optimus Gen 2 **stand-in** | generated | 1.73 m, 57 kg | 33 | `train_loco.py` |
+| `agibot_x1` | AgiBot X1 | [agibot_x1_infer](https://github.com/AgibotTech/agibot_x1_infer) (Mulan PSL v2) | 1.30 m, 33 kg | 29 | `train_loco.py`, up to ~0.4 m/s |
+| `figure02_approx` | Figure 02 **stand-in** | generated (`scripts/gen_approx_humanoid.py`) | 1.68 m, 70 kg | 33 | `train_loco.py`, up to ~0.3 m/s |
+| `optimus_approx` | Optimus Gen 2 **stand-in** | generated | 1.73 m, 57 kg | 33 | `train_loco.py`, up to ~0.3 m/s |
 
 The stand-ins are generic humanoids with the publicly reported height, mass and proportions, a generic joint layout
 (waist 3, neck 2, arms 7 + a parallel gripper, legs 6) and no logos or styling. They are not models of the real
 machines. AgiBot publishes a walking policy too, but it needs AgiBot's runtime (66-step history, parallel-ankle
 filter), so X1 gets a MuJoCo-native walker from `train_loco.py` like the stand-ins.
+
+The trained walkers are slower than the robots' limits in the world env (0.8–1.2 m/s); a physics robot moves at the
+speed its walker actually reaches, so they lag the commands. The X1 walker trained for 2000 updates
+(~2 h on 16 CPU threads, 1.2 falls/min at the end). The stand-ins' first walkers learned to stand still. They were
+retrained from those with a command-speed curriculum (`train_loco.py --init ...`; commands start at ≤ 0.4 m/s and
+widen once the robot reaches 70% of them). In 1500 updates they learned a slow walk (1–2 falls/min) but never
+reached the 70% needed to widen the range, so they need longer training for full speed.
 
 ```bash
 .venv/bin/pip install mujoco trimesh
@@ -376,10 +383,12 @@ the walkers tracked the commanded speed to 0.06 m/s and turn rate to 0.13 rad/s;
 steps. That run is one sample; the kinematic benchmark above is the measured one.
 
 <p align="center">
-  <a href="docs/media/robots_world.mp4"><img src="docs/media/robots_world.gif" width="640" alt="A Unitree G1 walking through the world among people, followed by the camera"></a>
-  <br><sub>A Unitree G1 and an H1 walking in MuJoCo with Unitree's own walking policies, steered by the navigation
-  policy among people; the grey Figure 02 stand-in has no walker yet and moves kinematically. The renderer replays
-  the recorded joint angles (Cycles, procedural world). <a href="docs/media/robots_world.mp4">MP4</a></sub>
+  <a href="docs/media/robots_world.mp4"><img src="docs/media/robots_world.gif" width="640" alt="A Unitree G1, an H1 and two grey stand-in robots walking through the garden among people"></a>
+  <br><sub>Four robots walking in MuJoCo among 6 people, steered by the mixed humans + robots policy
+  (<code>runs/world_robots/best.pt</code>): a Unitree G1 (followed) and an H1 on Unitree's own walking policies, and the
+  grey Figure 02 and Optimus stand-ins on their trained walkers (slow). No falls, no contact with a person in 15 s.
+  The renderer replays the recorded joint angles (Cycles, procedural world).
+  <a href="docs/media/robots_world.mp4">MP4</a></sub>
 </p>
 
 ### Robot egocentric data
