@@ -33,6 +33,9 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--resume", action="store_true", help="continue from runs/loco_<robot>/walker.pt")
     ap.add_argument("--out", help="default runs/loco_<robot>")
+    ap.add_argument("--init", help="start from this walker checkpoint (e.g. one that balances but does not walk)")
+    ap.add_argument("--cmd-start", type=float, default=0.4,
+                    help="initial max forward command (m/s), raised by 0.1 whenever tracking is good; <= 0: full range")
     ap.add_argument("--no-gait", action="store_true", help="do not re-record the gait library at the end")
     a = ap.parse_args()
 
@@ -46,10 +49,14 @@ def main():
     torch.set_num_threads(8)
     out = a.out or os.path.join(ROOT, "runs", f"loco_{a.robot}")
     os.makedirs(out, exist_ok=True)
-    env = LocoEnv(a.robot, a.envs, a.threads, a.seed)
     path = os.path.join(out, "walker.pt")
-    if a.resume and os.path.exists(path):
+    ck0 = torch.load(path, weights_only=False) if a.resume and os.path.exists(path) else None
+    cmd0 = (ck0 or {}).get("cmd_max", a.cmd_start if a.cmd_start > 0 else None)
+    env = LocoEnv(a.robot, a.envs, a.threads, a.seed, cmd_max=cmd0)
+    if ck0 is not None:
         net = ActorCritic.from_checkpoint(path)
+    elif a.init:
+        net = ActorCritic.from_checkpoint(a.init)
     else:
         net = ActorCritic(env.obs_dim, env.act_dim, a.hidden, a.layers, init_log_std=-1.0)
     tr = PPOTrainer(net, env, HP)
@@ -71,14 +78,19 @@ def main():
                 f.write(json.dumps(line) + "\n")
             print(f"[loco {u:5d}] {line['minutes']:6.1f} min  reward {logs['mean_reward']:.4f}  falls/min "
                   f"{s['falls_per_min']:.2f}  err v {s['track_err_v']:.3f} w {s['track_err_w']:.3f}  "
-                  f"sps {logs['sps']:.0f}", flush=True)
+                  f"speed ratio {s['track_moving']:.2f}  cmd<={env.cmd_max:.1f}  sps {logs['sps']:.0f}", flush=True)
+        # command curriculum: faster commands once the robot tracks the current range and rarely falls
+        if (u % 10 == 0 and s["track_moving"] > 0.7 and s["falls_per_min"] < 5
+                and env.cmd_max < env.spec.max_speed - 1e-6):
+            env.cmd_max = min(env.spec.max_speed, env.cmd_max + 0.1)
+            print(f"[loco {u:5d}] command range -> {env.cmd_max:.1f} m/s", flush=True)
         if u % 50 == 0 or u == a.updates:
-            ck = net.checkpoint(robot=a.robot, update=u, metrics=s, hp=HP)
+            ck = net.checkpoint(robot=a.robot, update=u, metrics=s, hp=HP, cmd_max=env.cmd_max)
             torch.save(ck, path + ".tmp")
             os.replace(path + ".tmp", path)
-            # keep the steadiest walker seen so far (fewest falls, then best tracking)
-            key = (s["falls_per_min"], s["track_err_v"] + 0.5 * s["track_err_w"])
-            if best is None or key < best:
+            # keep the best walker on the full command range (tracking first: standing still never falls)
+            key = s["track_err_v"] + 0.5 * s["track_err_w"] + 0.02 * s["falls_per_min"]
+            if env.cmd_max >= env.spec.max_speed - 1e-6 and (best is None or key < best):
                 best = key
                 torch.save(ck, os.path.join(out, "walker_best.pt"))
     tb.close()

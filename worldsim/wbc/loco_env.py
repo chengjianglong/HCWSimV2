@@ -99,7 +99,8 @@ REWARD = dict(track_lin=1.0, track_ang=0.5, lin_vel_z=-2.0, ang_vel_xy=-0.05, or
 class LocoEnv:
     """B robots on flat ground, each tracking its own random (vx, 0, wz) command."""
 
-    def __init__(self, rid, num_envs=512, threads=None, seed=0, episode_s=20.0, cmd_resample_s=10.0, device="cpu"):
+    def __init__(self, rid, num_envs=512, threads=None, seed=0, episode_s=20.0, cmd_resample_s=10.0, device="cpu",
+                 cmd_max=None):
         self.spec = sp = LocoSpec(rid)
         self.B, self.N, self.device = num_envs, 1, torch.device(device)
         self.obs_dim, self.act_dim = sp.obs_dim, sp.act_dim
@@ -148,6 +149,9 @@ class LocoEnv:
         self.state = np.zeros((self.B, self.nstate))
         self.ep_len = int(episode_s / sp.control_dt)
         self.cmd_every = int(cmd_resample_s / sp.control_dt)
+        # forward-speed command range; train_loco.py raises it as tracking improves (a curriculum: with the full range
+        # from the start, a robot that is slow to learn to step finds standing still the safest policy)
+        self.cmd_max = sp.max_speed if cmd_max is None else min(float(cmd_max), sp.max_speed)
         z = lambda *sh: np.zeros(sh)  # noqa: E731
         self.cmd, self.t, self.steps = z(self.B, 3), z(self.B), np.zeros(self.B, dtype=int)
         self.action, self.last_action = z(self.B, sp.act_dim), z(self.B, sp.act_dim)
@@ -188,7 +192,7 @@ class LocoEnv:
         n = len(idx)
         sp = self.spec
         c = np.zeros((n, 3))
-        c[:, 0] = self.rng.uniform(-0.3, sp.max_speed, n)
+        c[:, 0] = self.rng.uniform(-0.3 * self.cmd_max / sp.max_speed, self.cmd_max, n)
         c[:, 2] = self.rng.uniform(-1.0, 1.0, n)
         still = self.rng.random(n) < 0.1
         c[still] = 0
@@ -224,7 +228,7 @@ class LocoEnv:
 
     # ------------------------------------------------------------------ stats (PPOTrainer / evaluate_policy)
     def reset_stats(self):
-        self.stats = dict(falls=0, steps=0, err_v=0.0, err_w=0.0, episodes=0)
+        self.stats = dict(falls=0, steps=0, err_v=0.0, err_w=0.0, episodes=0, track_moving=0.0, n_moving=0.0)
 
     def summary(self):
         s = self.stats
@@ -232,6 +236,7 @@ class LocoEnv:
         mins = s["steps"] * self.spec.control_dt / 60
         return dict(falls_per_min=s["falls"] / max(mins, 1e-9), track_err_v=s["err_v"] / n, track_err_w=s["err_w"] / n,
                     success=1.0 - min(1.0, s["falls"] / max(s["episodes"] + s["falls"], 1)),
+                    track_moving=s["track_moving"] / max(s["n_moving"], 1e-6), cmd_max=self.cmd_max,
                     goals_per_min=0.0, collision_rate=0.0)
 
     # ------------------------------------------------------------------ step
@@ -292,6 +297,9 @@ class LocoEnv:
         st["steps"] += self.B
         st["err_v"] += float(np.abs(self.cmd[:, 0] - vx).sum())
         st["err_w"] += float(np.abs(self.cmd[:, 2] - wz).sum())
+        moving = np.abs(self.cmd[:, 0]) > 0.15  # share of the commanded speed achieved while asked to walk
+        st["track_moving"] += float((np.clip(vx * np.sign(self.cmd[:, 0]), 0, None))[moving].sum())  # standing: 0
+        st["n_moving"] += float(np.abs(self.cmd[:, 0])[moving].sum())
         resample = (self.steps % self.cmd_every == 0) & ~done
         if resample.any():
             self._sample_cmd(np.nonzero(resample)[0])
