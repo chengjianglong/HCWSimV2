@@ -98,8 +98,13 @@ TRACK_SIGMA = 0.25
 # reward presets (train_loco.py --reward). "speed": for walkers that settle at a fraction of the commanded speed (the
 # exp kernel pays 0.70 at 0.2 of a 0.5 m/s command vs 0.37 standing): a narrower kernel and a linear forward-progress
 # term (share of the commanded forward speed reached, 0..1), so every extra 0.1 m/s pays the same
+# "turn": also for walkers that turn at a fraction of the commanded rate. The torso yaws back and forth with every step,
+# so turning is scored on the yaw rate smoothed over ~half a gait cycle (track_ang, weight doubled, and a linear
+# turn-progress term), and the hip roll/yaw penalty, which fights the hip yaw a humanoid turns with, is lighter.
 REWARD_PRESETS = dict(default=(dict(), TRACK_SIGMA),
-                      speed=(dict(forward=1.0), 0.1))
+                      speed=(dict(forward=1.0), 0.1),
+                      turn=(dict(forward=1.0, turn=1.0, track_ang=1.0, hip_pos=-0.3, smooth_yaw=1.0), 0.1))
+YAW_TAU = 0.4  # s, smoothing of the yaw rate for the "turn" preset and the turn stats
 
 
 class LocoEnv:
@@ -110,6 +115,7 @@ class LocoEnv:
         self.spec = sp = LocoSpec(rid)
         extra, self.track_sigma = REWARD_PRESETS[reward]
         self.reward_w = {**REWARD, **extra}
+        self.smooth_yaw = bool(self.reward_w.pop("smooth_yaw", 0.0))
         self.B, self.N, self.device = num_envs, 1, torch.device(device)
         self.obs_dim, self.act_dim = sp.obs_dim, sp.act_dim
         self.rng = np.random.default_rng(seed)
@@ -164,6 +170,7 @@ class LocoEnv:
         self.cmd, self.t, self.steps = z(self.B, 3), z(self.B), np.zeros(self.B, dtype=int)
         self.action, self.last_action = z(self.B, sp.act_dim), z(self.B, sp.act_dim)
         self.dq_prev = z(self.B, len(sp.joint_names))
+        self.wz_s = z(self.B)
         d = self.d
         mujoco.mj_resetData(m, d)
         d.qpos[:] = self.home_qpos
@@ -223,6 +230,7 @@ class LocoEnv:
         self.action[idx] = 0
         self.last_action[idx] = 0
         self.dq_prev[idx] = 0
+        self.wz_s[idx] = 0
 
     def _split(self, st):
         nq, nv = self.m.nq, self.m.nv
@@ -236,7 +244,8 @@ class LocoEnv:
 
     # ------------------------------------------------------------------ stats (PPOTrainer / evaluate_policy)
     def reset_stats(self):
-        self.stats = dict(falls=0, steps=0, err_v=0.0, err_w=0.0, episodes=0, track_moving=0.0, n_moving=0.0)
+        self.stats = dict(falls=0, steps=0, err_v=0.0, err_w=0.0, episodes=0, track_moving=0.0, n_moving=0.0,
+                          err_w_s=0.0, turn_moving=0.0, n_turning=0.0)
 
     def summary(self):
         s = self.stats
@@ -245,6 +254,7 @@ class LocoEnv:
         return dict(falls_per_min=s["falls"] / max(mins, 1e-9), track_err_v=s["err_v"] / n, track_err_w=s["err_w"] / n,
                     success=1.0 - min(1.0, s["falls"] / max(s["episodes"] + s["falls"], 1)),
                     track_moving=s["track_moving"] / max(s["n_moving"], 1e-6), cmd_max=self.cmd_max,
+                    track_err_w_smooth=s["err_w_s"] / n, turn_moving=s["turn_moving"] / max(s["n_turning"], 1e-6),
                     goals_per_min=0.0, collision_rate=0.0)
 
     # ------------------------------------------------------------------ step
@@ -272,6 +282,10 @@ class LocoEnv:
         vy = -s * v_world[:, 0] + c * v_world[:, 1]
         omega = qvel[:, 3:6]           # body frame
         wz = omega[:, 2]
+        k = sp.control_dt / YAW_TAU
+        self.wz_s = (1 - k) * self.wz_s + k * wz  # yaw rate without the per-step torso sway
+        wz_r = self.wz_s if self.smooth_yaw else wz
+        cw = self.cmd[:, 2]
         q, dq = qpos[:, self.qadr], qvel[:, self.dadr]
         fh = fpos[..., 2] - self.foot_h0
         contact = fh < 0.02
@@ -282,7 +296,8 @@ class LocoEnv:
         terms = dict(
             track_lin=np.exp(-((cx - vx) ** 2 + (self.cmd[:, 1] - vy) ** 2) / self.track_sigma),
             forward=np.where(np.abs(cx) > 0.05, np.clip(vx * np.sign(cx), 0, np.abs(cx)) / np.maximum(np.abs(cx), 0.05), 0.0),
-            track_ang=np.exp(-(self.cmd[:, 2] - wz) ** 2 / 0.25),
+            track_ang=np.exp(-(cw - wz_r) ** 2 / 0.25),
+            turn=np.where(np.abs(cw) > 0.1, np.clip(wz_r * np.sign(cw), 0, np.abs(cw)) / np.maximum(np.abs(cw), 0.1), 0.0),
             lin_vel_z=v_world[:, 2] ** 2, ang_vel_xy=(omega[:, :2] ** 2).sum(-1), orientation=(g[:, :2] ** 2).sum(-1),
             base_height=(qpos[:, 2] - sp.home_z) ** 2,
             dof_acc=(((dq - self.dq_prev) / sp.control_dt) ** 2).sum(-1),
@@ -307,6 +322,10 @@ class LocoEnv:
         st["steps"] += self.B
         st["err_v"] += float(np.abs(self.cmd[:, 0] - vx).sum())
         st["err_w"] += float(np.abs(self.cmd[:, 2] - wz).sum())
+        st["err_w_s"] += float(np.abs(cw - self.wz_s).sum())
+        turning = np.abs(cw) > 0.2  # share of the commanded turn rate achieved (smoothed), like track_moving
+        st["turn_moving"] += float(np.clip(self.wz_s * np.sign(cw), 0, None)[turning].sum())
+        st["n_turning"] += float(np.abs(cw)[turning].sum())
         moving = np.abs(self.cmd[:, 0]) > 0.15  # share of the commanded speed achieved while asked to walk
         st["track_moving"] += float((np.clip(vx * np.sign(self.cmd[:, 0]), 0, None))[moving].sum())  # standing: 0
         st["n_moving"] += float(np.abs(self.cmd[:, 0])[moving].sum())

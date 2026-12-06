@@ -38,8 +38,8 @@ def main():
                     help="initial max forward command (m/s), raised by 0.1 whenever tracking is good; <= 0: full range")
     ap.add_argument("--cmd-gate", type=float, default=0.7,
                     help="widen the command range when the robot reaches this share of the commanded speed")
-    ap.add_argument("--reward", default="default", choices=["default", "speed"],
-                    help="reward preset (worldsim.wbc.loco_env.REWARD_PRESETS); speed: push walkers that stay slow")
+    ap.add_argument("--reward", default="default", choices=["default", "speed", "turn"],
+                    help="reward preset (worldsim.wbc.loco_env.REWARD_PRESETS); speed: push walkers that stay slow; turn: speed + turning")
     ap.add_argument("--no-gait", action="store_true", help="do not re-record the gait library at the end")
     a = ap.parse_args()
 
@@ -82,7 +82,7 @@ def main():
                 f.write(json.dumps(line) + "\n")
             print(f"[loco {u:5d}] {line['minutes']:6.1f} min  reward {logs['mean_reward']:.4f}  falls/min "
                   f"{s['falls_per_min']:.2f}  err v {s['track_err_v']:.3f} w {s['track_err_w']:.3f}  "
-                  f"speed ratio {s['track_moving']:.2f}  cmd<={env.cmd_max:.1f}  sps {logs['sps']:.0f}", flush=True)
+                  f"speed ratio {s['track_moving']:.2f}  turn ratio {s['turn_moving']:.2f}  cmd<={env.cmd_max:.1f}  sps {logs['sps']:.0f}", flush=True)
         # command curriculum: faster commands once the robot tracks the current range and rarely falls
         if (u % 10 == 0 and s["track_moving"] > a.cmd_gate and s["falls_per_min"] < 5
                 and env.cmd_max < env.spec.max_speed - 1e-6):
