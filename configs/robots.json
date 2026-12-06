@@ -220,10 +220,10 @@
    },
    "agent": {
     "radius": 0.22,
-    "max_speed": 0.8,
+    "max_speed": 0.5,
     "min_speed": -0.2,
     "accel": 1.0,
-    "max_turn": 1.2,
+    "max_turn": 1.0,
     "turn_accel": 4.0,
     "social_dist": 0.8,
     "stride": 0.7
@@ -286,10 +286,10 @@
    },
    "agent": {
     "radius": 0.28,
-    "max_speed": 1.2,
+    "max_speed": 0.6,
     "min_speed": -0.2,
     "accel": 1.0,
-    "max_turn": 1.5,
+    "max_turn": 1.0,
     "turn_accel": 5.0,
     "social_dist": 0.9,
     "stride": 0.9
@@ -364,10 +364,10 @@
    },
    "agent": {
     "radius": 0.27,
-    "max_speed": 1.0,
+    "max_speed": 0.8,
     "min_speed": -0.2,
     "accel": 1.0,
-    "max_turn": 1.5,
+    "max_turn": 1.0,
     "turn_accel": 5.0,
     "social_dist": 0.9,
     "stride": 0.8
