@@ -94,14 +94,22 @@ def quat_yaw(quat):
 REWARD = dict(track_lin=1.0, track_ang=0.5, lin_vel_z=-2.0, ang_vel_xy=-0.05, orientation=-1.0, base_height=-10.0,
               dof_acc=-2.5e-7, action_rate=-0.01, dof_pos_limits=-5.0, alive=0.15, hip_pos=-1.0, contact=0.18,
               feet_swing_height=-20.0, contact_no_vel=-0.2, torques=-1e-5)
+TRACK_SIGMA = 0.25
+# reward presets (train_loco.py --reward). "speed": for walkers that settle at a fraction of the commanded speed (the
+# exp kernel pays 0.70 at 0.2 of a 0.5 m/s command vs 0.37 standing): a narrower kernel and a linear forward-progress
+# term (share of the commanded forward speed reached, 0..1), so every extra 0.1 m/s pays the same
+REWARD_PRESETS = dict(default=(dict(), TRACK_SIGMA),
+                      speed=(dict(forward=1.0), 0.1))
 
 
 class LocoEnv:
     """B robots on flat ground, each tracking its own random (vx, 0, wz) command."""
 
     def __init__(self, rid, num_envs=512, threads=None, seed=0, episode_s=20.0, cmd_resample_s=10.0, device="cpu",
-                 cmd_max=None):
+                 cmd_max=None, reward="default"):
         self.spec = sp = LocoSpec(rid)
+        extra, self.track_sigma = REWARD_PRESETS[reward]
+        self.reward_w = {**REWARD, **extra}
         self.B, self.N, self.device = num_envs, 1, torch.device(device)
         self.obs_dim, self.act_dim = sp.obs_dim, sp.act_dim
         self.rng = np.random.default_rng(seed)
@@ -269,9 +277,11 @@ class LocoEnv:
         contact = fh < 0.02
         ph = (self.t % sp.period) / sp.period
         stance = np.stack([ph < 0.55, ((ph + 0.5) % 1.0) < 0.55], -1)
-        R = REWARD
+        R = self.reward_w
+        cx = self.cmd[:, 0]
         terms = dict(
-            track_lin=np.exp(-((self.cmd[:, 0] - vx) ** 2 + (self.cmd[:, 1] - vy) ** 2) / 0.25),
+            track_lin=np.exp(-((cx - vx) ** 2 + (self.cmd[:, 1] - vy) ** 2) / self.track_sigma),
+            forward=np.where(np.abs(cx) > 0.05, np.clip(vx * np.sign(cx), 0, np.abs(cx)) / np.maximum(np.abs(cx), 0.05), 0.0),
             track_ang=np.exp(-(self.cmd[:, 2] - wz) ** 2 / 0.25),
             lin_vel_z=v_world[:, 2] ** 2, ang_vel_xy=(omega[:, :2] ** 2).sum(-1), orientation=(g[:, :2] ** 2).sum(-1),
             base_height=(qpos[:, 2] - sp.home_z) ** 2,
@@ -285,7 +295,7 @@ class LocoEnv:
             contact_no_vel=((fvel[..., :3] ** 2).sum(-1) * contact).sum(-1),
             torques=(((sp.kp * (sp.targets(self.action) - q) - sp.kd * dq).clip(sp.tau_lo, sp.tau_hi)) ** 2).sum(-1),
         )
-        rew = sum(R[k] * v for k, v in terms.items()) * sp.control_dt
+        rew = sum(R.get(k, 0.0) * v for k, v in terms.items()) * sp.control_dt
         self.dq_prev = dq
         fell = (qpos[:, 2] < 0.6 * sp.home_z) | (g[:, 2] > -0.5) | ~np.isfinite(qpos).all(-1)  # g_z = -1 upright
         timeout = self.steps >= self.ep_len

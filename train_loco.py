@@ -38,6 +38,8 @@ def main():
                     help="initial max forward command (m/s), raised by 0.1 whenever tracking is good; <= 0: full range")
     ap.add_argument("--cmd-gate", type=float, default=0.7,
                     help="widen the command range when the robot reaches this share of the commanded speed")
+    ap.add_argument("--reward", default="default", choices=["default", "speed"],
+                    help="reward preset (worldsim.wbc.loco_env.REWARD_PRESETS); speed: push walkers that stay slow")
     ap.add_argument("--no-gait", action="store_true", help="do not re-record the gait library at the end")
     a = ap.parse_args()
 
@@ -54,7 +56,7 @@ def main():
     path = os.path.join(out, "walker.pt")
     ck0 = torch.load(path, weights_only=False) if a.resume and os.path.exists(path) else None
     cmd0 = (ck0 or {}).get("cmd_max", a.cmd_start if a.cmd_start > 0 else None)
-    env = LocoEnv(a.robot, a.envs, a.threads, a.seed, cmd_max=cmd0)
+    env = LocoEnv(a.robot, a.envs, a.threads, a.seed, cmd_max=cmd0, reward=a.reward)
     if ck0 is not None:
         net = ActorCritic.from_checkpoint(path)
     elif a.init:
@@ -87,7 +89,7 @@ def main():
             env.cmd_max = min(env.spec.max_speed, env.cmd_max + 0.1)
             print(f"[loco {u:5d}] command range -> {env.cmd_max:.1f} m/s", flush=True)
         if u % 50 == 0 or u == a.updates:
-            ck = net.checkpoint(robot=a.robot, update=u, metrics=s, hp=HP, cmd_max=env.cmd_max)
+            ck = net.checkpoint(robot=a.robot, update=u, metrics=s, hp=HP, cmd_max=env.cmd_max, reward=a.reward)
             torch.save(ck, path + ".tmp")
             os.replace(path + ".tmp", path)
             # keep the best walker on the full command range (tracking first: standing still never falls)
