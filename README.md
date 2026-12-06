@@ -305,7 +305,11 @@ speed its walker actually reaches, so they lag the commands. The X1 walker train
 (~2 h on 16 CPU threads, 1.2 falls/min at the end). The stand-ins' first walkers learned to stand still. They were
 retrained from those with a command-speed curriculum (`train_loco.py --init ...`; commands start at ≤ 0.4 m/s and
 widen once the robot reaches 70% of them). In 1500 updates they learned a slow walk (1–2 falls/min) but never
-reached the 70% needed to widen the range, so they need longer training for full speed.
+reached the 70% needed to widen the range. A further 1500 updates with the gate lowered to 50% (`--resume
+--cmd-gate 0.5`) widened commands to ≤ 0.5 m/s, where they settled at about 40% of the commanded speed and ~1 fall/min.
+Their gaits now reach 0.27 m/s (Figure 02 stand-in) and 0.31 m/s (Optimus stand-in), with a smoother speed ladder
+(Figure 02: 0.07 / 0.22 / 0.25 / 0.27 m/s, was 0.02 / 0.15 / 0.25 / 0.28). Full speed needs a different reward or
+much longer training.
 
 ```bash
 .venv/bin/pip install mujoco trimesh
@@ -386,7 +390,8 @@ steps. That run is one sample; the kinematic benchmark above is the measured one
   <a href="docs/media/robots_world.mp4"><img src="docs/media/robots_world.gif" width="640" alt="A Unitree G1, an H1 and two grey stand-in robots walking through the garden among people"></a>
   <br><sub>Four robots walking in MuJoCo among 6 people, steered by the mixed humans + robots policy
   (<code>runs/world_robots/best.pt</code>): a Unitree G1 (followed) and an H1 on Unitree's own walking policies, and the
-  grey Figure 02 and Optimus stand-ins on their trained walkers (slow). No falls, no contact with a person in 15 s.
+  grey Figure 02 and Optimus stand-ins on their trained walkers (slow). No falls in 15 s; a robot's body touched a
+  person for 4 of 300 physics steps (0.2 s), though the robots' footprints never overlapped anyone.
   The renderer replays the recorded joint angles (Cycles, procedural world).
   <a href="docs/media/robots_world.mp4">MP4</a></sub>
 </p>
