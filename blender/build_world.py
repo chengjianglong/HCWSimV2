@@ -72,9 +72,12 @@ def stone_material(name, color, roughness=0.85, scale=3.0):
 
 
 def wood(name, color, roughness=0.7):
-    m = C.material(name, color, roughness)
-    C._noise_color(m, color, scale=6.0, detail=8.0, var=0.2, stretch=(1, 12, 1))
-    return m
+    """Photo wood (the fence planks' texture, tinted to `color`) when the texture is downloaded, else procedural grain."""
+    def proc():
+        m = C.material(name, color, roughness)
+        C._noise_color(m, color, scale=6.0, detail=8.0, var=0.2, stretch=(1, 12, 1))
+        return m
+    return pbr.pbr_material(name, "fence_wood", albedo=color, fallback=proc)
 
 
 # ------------------------------------------------------------------ house exterior
@@ -507,9 +510,9 @@ def build_ground(w, col, M):
 
 def build_fences(w, col, M):
     panel = pbr.pbr_material("fence_wood", "fence_wood", albedo=(0.48, 0.34, 0.22),
-                             fallback=lambda: wood("fence_wood", (0.48, 0.34, 0.22)))
+                             fallback=lambda: wood("fence_wood_proc", (0.48, 0.34, 0.22)))
     post = pbr.pbr_material("fence_post", "fence_wood", albedo=(0.36, 0.25, 0.16),
-                            fallback=lambda: wood("fence_post", (0.36, 0.25, 0.16)))
+                            fallback=lambda: wood("fence_post_proc", (0.36, 0.25, 0.16)))
     for fe in w.get("fences", []):
         h = fe.get("height", 1.8)
         for name, (ax, ay), (bx, by) in world_spec.fence_pieces(fe):

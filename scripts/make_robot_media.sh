@@ -3,7 +3,8 @@
 #   scripts/make_robot_media.sh [world_ckpt]
 # Needs the robot models (scripts/fetch_robots.py), Rocketbox avatars and the kitchen build.
 # Cycles; DEVICE=cpu (default here) renders on the CPU, so it runs beside GPU training (~1.5 h on 20 threads).
-# WORLD_REALISM=procedural (default) keeps the world clip within ~4 GB RAM; photo needs ~8 GB.
+# WORLD_REALISM=photo (default) renders the photo-asset world (~8.5 GB RAM; build it with build_world.py --realism photo);
+# procedural keeps the world clip within ~4 GB RAM.
 # Resumable: steps whose outputs exist are skipped (delete docs/media/robots_* or renders/robots to redo them).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -14,7 +15,7 @@ FF=$($PY -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())")
 OUT=docs/media
 TMP=renders/robots
 DEVICE=${DEVICE:-cpu}
-WORLD_REALISM=${WORLD_REALISM:-procedural}
+WORLD_REALISM=${WORLD_REALISM:-photo}
 mkdir -p "$OUT" "$TMP"
 gif() {  # gif <video> <out.gif> <start s> <length s> <width>
   "$FF" -v error -y -ss "$3" -t "$4" -i "$1" -vf \
@@ -44,7 +45,7 @@ FOLLOW=$($PY -c "
 import numpy as np; d = np.load('$TMP/world.npz', allow_pickle=True); b = list(d['body'])
 print(next((i for i, x in enumerate(b) if x == 'unitree_g1'), len(b) - 1))")
 [ -f $OUT/robots_world.mp4 ] || $BL -b -P blender/render_rollout.py -- --rollout $TMP/world.npz --camera follow --follow $FOLLOW --engine cycles \
-  --device $DEVICE --samples 16 --res 960x540 --frames 240 --realism $WORLD_REALISM --out $TMP/world.mp4
+  --device $DEVICE --samples 16 --res 960x540 --frames 240 --realism $WORLD_REALISM --no-goals --out $TMP/world.mp4
 [ -f $OUT/robots_world.mp4 ] || mp4 $TMP/world.mp4 $OUT/robots_world.mp4
 gif $TMP/world.mp4 $OUT/robots_world.gif 0.5 9 480
 "$FF" -v error -y -ss 6 -i $TMP/world.mp4 -frames:v 1 -q:v 3 $OUT/robots_world.jpg
