@@ -46,8 +46,8 @@ the self-improvement loop, the training results and two multi-view egocentric ch
 | <img src="docs/media/world_aerial.gif" width="400" alt="Aerial view of the whole lot and street with traffic"> | <img src="docs/media/room.gif" width="400" alt="Three Rocketbox avatars walking between furniture in the living room"> |
 | The whole lot: the house and its kitchen, fenced garden, front yard, sidewalks, two-lane street and bus stop. | The original living-room task with photo-realistic Microsoft Rocketbox avatars, path-traced in Cycles. |
 | [**Humanoid robots in the world**](docs/media/robots_world.mp4) | [**A robot chops the apple**](docs/media/robots_kitchen.mp4) |
-| <img src="docs/media/robots_world.gif" width="400" alt="Unitree G1 and H1 walking under MuJoCo physics among people"> | <img src="docs/media/robots_kitchen.gif" width="400" alt="Unitree G1 chopping an apple, head camera and scene camera"> |
-| Unitree G1 and H1 walk in MuJoCo with their makers' walking policies, steered by the navigation policy among people. See [Humanoid robots](#humanoid-robots). | The kitchen task done by a Unitree G1, from its head camera and a scene camera; arms by MuJoCo IK. |
+| <img src="docs/media/robots_world.gif" width="400" alt="A Unitree G1, an H1 and two grey stand-in robots walking under MuJoCo physics among people in the garden"> | <img src="docs/media/robots_kitchen.gif" width="400" alt="Unitree G1 chopping an apple, head camera and scene camera"> |
+| A Unitree G1, an H1 and the Figure 02 and Optimus stand-ins walk in MuJoCo on their walkers, steered by the navigation policy among people. See [Humanoid robots](#humanoid-robots). | The kitchen task done by a Unitree G1, from its head camera and a scene camera; arms by MuJoCo IK. |
 
 <p align="center">
   <img src="docs/media/world_top.jpg" width="760" alt="Top-down orthographic map of the world">
@@ -287,42 +287,76 @@ their own cameras, and be exported to robot simulators.
   stand-ins built to the published size of Figure 02 and Tesla Optimus Gen 2, which have no public models.</sub>
 </p>
 
-| id | Robot | Model source (license) | Height, mass | DoF | Walker in MuJoCo |
-|---|---|---|---|---|---|
-| `unitree_g1` | Unitree G1 | [unitree_rl_gym](https://github.com/unitreerobotics/unitree_rl_gym) (BSD-3) | 1.32 m, 35 kg | 29 + Dex3 hands | Unitree's pretrained policy |
-| `unitree_h1` | Unitree H1 | unitree_rl_gym + [mujoco_menagerie](https://github.com/google-deepmind/mujoco_menagerie) (BSD-3) | 1.80 m, 47 kg | 19 | Unitree's pretrained policy |
-| `agibot_x1` | AgiBot X1 | [agibot_x1_infer](https://github.com/AgibotTech/agibot_x1_infer) (Mulan PSL v2) | 1.30 m, 33 kg | 29 | `train_loco.py`, up to ~0.5 m/s |
-| `figure02_approx` | Figure 02 **stand-in** | generated (`scripts/gen_approx_humanoid.py`) | 1.68 m, 70 kg | 33 | `train_loco.py`, up to ~0.65 m/s |
-| `optimus_approx` | Optimus Gen 2 **stand-in** | generated | 1.73 m, 57 kg | 33 | `train_loco.py`, up to ~0.7 m/s |
+| id | Robot | Model source (license) | Height, mass | DoF | Walker in MuJoCo | World limits |
+|---|---|---|---|---|---|---|
+| `unitree_g1` | Unitree G1 | [unitree_rl_gym](https://github.com/unitreerobotics/unitree_rl_gym) (BSD-3) | 1.32 m, 35 kg | 29 + Dex3 hands | Unitree's pretrained policy | 1.0 m/s, 1.5 rad/s |
+| `unitree_h1` | Unitree H1 | unitree_rl_gym + [mujoco_menagerie](https://github.com/google-deepmind/mujoco_menagerie) (BSD-3) | 1.80 m, 47 kg | 19 | Unitree's pretrained policy | 1.2 m/s, 1.5 rad/s |
+| `agibot_x1` | AgiBot X1 | [agibot_x1_infer](https://github.com/AgibotTech/agibot_x1_infer) (Mulan PSL v2) | 1.30 m, 33 kg | 29 | trained here (`train_loco.py`) | 0.5 m/s, 1.0 rad/s |
+| `figure02_approx` | Figure 02 **stand-in** | generated (`scripts/gen_approx_humanoid.py`) | 1.68 m, 70 kg | 33 | trained here | 0.6 m/s, 1.0 rad/s |
+| `optimus_approx` | Optimus Gen 2 **stand-in** | generated | 1.73 m, 57 kg | 33 | trained here | 0.8 m/s, 1.0 rad/s |
 
 The stand-ins are generic humanoids with the publicly reported height, mass and proportions, a generic joint layout
 (waist 3, neck 2, arms 7 + a parallel gripper, legs 6) and no logos or styling. They are not models of the real
 machines. AgiBot publishes a walking policy too, but it needs AgiBot's runtime (66-step history, parallel-ankle
-filter), so X1 gets a MuJoCo-native walker from `train_loco.py` like the stand-ins.
+filter), so X1 gets a MuJoCo-native walker from `train_loco.py` like the stand-ins. *World limits* are the speed and
+turn rate the navigation policy may command (`agent` in `configs/robots.json`). For the three trained walkers they
+are what the walker actually reaches, so a physics robot can follow what it is told.
 
-The trained walkers are slower than the robots' limits in the world env (0.8–1.2 m/s); a physics robot moves at the
-speed its walker actually reaches, so they lag the commands. The X1 walker trained for 2000 updates
-(~2 h on 16 CPU threads, 1.2 falls/min at the end). The stand-ins' first walkers learned to stand still. They were
-retrained from those with a command-speed curriculum (`train_loco.py --init ...`; commands start at ≤ 0.4 m/s and
-widen once the robot reaches 70% of them). In 1500 updates they learned a slow walk (1–2 falls/min) but never
-reached the 70% needed to widen the range. A further 1500 updates with the gate lowered to 50% (`--resume
---cmd-gate 0.5`) widened commands to ≤ 0.5 m/s, where they settled at about 40% of the commanded speed and ~1 fall/min.
-Their gaits reached only 0.27 m/s (Figure 02 stand-in) and 0.31 m/s (Optimus stand-in): the default tracking reward,
-exp(−err²/0.25), pays 0.70 for walking at 0.2 of a 0.5 m/s command against 0.37 for standing, so going faster barely
-pays. `train_loco.py --reward speed` narrows that kernel to 0.1 and adds a linear forward-progress term (the share
-of the commanded speed reached). 2000 updates with it (`--init` from the v3 walkers, `--cmd-start 0.5 --cmd-gate 0.6`,
-~2.4 h each) widened commands to each stand-in's full range and ended at 65% (Figure 02) and 77% (Optimus) of the
-commanded speed, 1.2–1.6 falls/min (gaits up to 0.72 and 0.85 m/s).
+### Walkers: learning to walk and turn
+`train_loco.py` trains a velocity-tracking walker with PPO in MuJoCo on the CPU (1024 robots on 16 threads, ~4 s per
+update), following unitree_rl_gym's humanoid task: the observation is the body's angular velocity, gravity, the
+command (forward speed, turn rate), leg joints and a gait clock; the action is leg joint targets for a PD controller.
+The reward is chosen with `--reward`:
 
-Those walkers, and X1's, still turned at a fraction of the commanded rate (Figure 02 stand-in 10–40%; Optimus
-stand-in and X1 hardly turned left). The torso yaws with every step, so the instantaneous yaw rate the reward tracked
-is mostly sway. `--reward turn` adds to the speed preset: yaw-rate tracking on the rate smoothed over ~0.4 s (weight
-doubled), a linear turn-progress term, and a lighter hip roll/yaw penalty (hip yaw is what turns a humanoid). 1500
-updates from each walker (~1.8 h; X1 ~1.3 h) bring all three to ~100% of the commanded turn rate in training. With
-fixed commands, the stand-ins now turn within 0–25% of the command (X1 overshoots, 1.3–1.6×). The price is some
-straight speed for the stand-ins and more falls (2–2.7 falls/min in training; X1 ~1). Measured gaits: Figure 02
-stand-in 0.45 / 0.55 / 0.64 m/s, Optimus stand-in 0.43 / 0.59 / 0.64 / 0.69 m/s, X1 0.38 / 0.42 / 0.52 m/s
-(was up to 0.44).
+| `--reward` | What it adds | Why |
+|---|---|---|
+| `default` | unitree_rl_gym-style tracking, posture, smoothness and a stance/swing pattern on the gait clock | |
+| `speed` | tracking kernel narrowed (σ² 0.25 → 0.1) + linear forward-progress term | the wide kernel pays 0.70 for walking at 0.2 of a 0.5 m/s command, against 0.37 for standing still, so walkers stayed slow |
+| `turn` | `speed` + turn tracking on the yaw rate smoothed over 0.4 s (weight ×2), a linear turn-progress term, lighter hip roll/yaw penalty | the torso sways with every step, so the instantaneous yaw rate is mostly noise; hip yaw is what turns a humanoid |
+| `turn_soft` | `turn` with half the turn-progress pay, more hip penalty, twice the fall penalty | fine-tuning: fewer falls, less over-turning |
+
+<p align="center">
+  <img src="docs/media/walkers.png" width="860" alt="Top speed, turn rate reached and falls per minute for the three trained walkers across reward versions">
+  <br><sub>Each walker version on the same fixed commands (<code>scripts/walker_bench.py</code>, 8 robots per command,
+  6 s measured): straight lines up to the robot's training range, and turns of ±0.5 and ±1 rad/s in place and at
+  0.4 m/s. Turn rate is measured from the heading change, so step-to-step sway averages out. Falls are small counts
+  (1–11 per version in 17 robot-minutes) and noisy. X1 went straight from <code>default</code> to <code>turn</code> (dashed).</sub>
+</p>
+
+The walkers in use (`turn_soft`) walk 2–2.5× faster than the first ones and turn at close to the commanded rate.
+The stand-ins reach 0.62 m/s (Figure 02) and 0.81 m/s (Optimus) and turn within ~20% of the command. X1 reaches
+0.61 m/s but over-turns (~1.5× the command), which the world policy has to correct for.
+
+<details>
+<summary>How the walkers were trained (commands and run history)</summary>
+
+```bash
+.venv/bin/python train_loco.py agibot_x1                                  # default reward, ~2 h
+.venv/bin/python train_loco.py figure02_approx --init <walker.pt> --reward speed --cmd-start 0.5 --cmd-gate 0.6
+.venv/bin/python train_loco.py figure02_approx --init <walker.pt> --reward turn --cmd-start 0 --updates 1500
+.venv/bin/python train_loco.py figure02_approx --init <walker.pt> --reward turn_soft --cmd-start 0 --updates 750
+.venv/bin/python scripts/walker_bench.py figure02_approx runs/loco_figure02_approx/walker.pt --tag turn_soft --vmax 1.2
+.venv/bin/python scripts/plot_walkers.py                                  # docs/media/walkers.png
+```
+
+Commands follow a curriculum: the forward-speed range starts at `--cmd-start` m/s and widens by 0.1 m/s whenever
+the robots reach `--cmd-gate` of the commanded speed (`--cmd-start 0`: full range at once). A walker writes
+`runs/loco_<robot>/walker.pt`, which `evaluate.py --physics` picks up, and re-records the robot's gait library
+(`assets/robots/<id>/gait.npz`) for rendering kinematic rollouts.
+
+1. **X1, default reward**: 2000 updates (~2 h), 1.2 falls/min at the end, top speed ~0.4 m/s.
+2. **Stand-ins, default reward**: the first walkers learned to stand still. Retrained from those with the speed
+   curriculum (`--init`, commands ≤ 0.4 m/s at first), they learned a slow walk but never reached 70% of the commanded
+   speed to widen the range; with the gate at 50% (`--cmd-gate 0.5`) they settled at ~40% of 0.5 m/s commands
+   (gaits up to 0.27 and 0.31 m/s).
+3. **`--reward speed`** (stand-ins, 2000 updates each, ~2.4 h): commands widened to each robot's full range (1.2 and
+   1.0 m/s) and the walkers ended at 65% and 77% of the commanded speed.
+4. **`--reward turn`** (all three, 1500 updates, ~1.8 h; X1 ~1.3 h): ~100% of the commanded turn rate in training,
+   up from 10–50%. The stand-ins gave up some straight speed and fell more (2–2.7 falls/min in training).
+5. **`--reward turn_soft`** (all three, 750 updates, ~50 min): training falls down to 1.95 / 1.6 / 0.7 per minute
+   (Figure 02 / Optimus / X1) with the turning kept.
+
+</details>
 
 ```bash
 .venv/bin/pip install mujoco trimesh
@@ -611,7 +645,8 @@ spinning wheels), keyed from the rollout's car trajectories.
 ## Layout
 ```
 configs/   room.json (the room), world.json (house + garden + street), kitchen.json (the kitchen: ego scene and the house annex), default.yaml (room training), world.yaml (world training),
-           assets.json (photo-scanned textures, models and HDRIs per slot), robots.json (humanoid robots), world_robots.yaml (humans + robots)
+           assets.json (photo-scanned textures, models and HDRIs per slot), robots.json (humanoid robots), world_robots.yaml (humans + robots),
+           world_robots_ft.yaml (fine-tune with the walkers' real limits)
 blender/   build_room.py, build_world.py, build_kitchen.py, build_human.py, rocketbox.py, cars.py, render_rollout.py, common.py
            chop.py (chopping task + arm IK), ego_rig.py (camera rig), gen_ego_episodes.py (ego data generator),
            pbr.py (photo materials, HDRI sky), models.py (real models fitted in the JSON boxes, scattering),
@@ -627,8 +662,9 @@ tests/     test_room.py (room, PPO, PBT, export), test_world.py (routes, crossin
 scripts/   install_blender.sh, fetch_rocketbox.py, make_demo_media.sh (README media), make_demo_video.py (demo.mp4), plot_training.py,
            gen_ego_data.sh, ego_to_lerobot.py, ego_to_vlaqwen.py, ego_preview.py,
            fetch_assets.py (CC0 photo assets), sim2real_metric.py (KID/FID against real frames),
-           fetch_robots.py, gen_approx_humanoid.py (robot stand-ins), export_mjcf.py, export_usd.py
-docs/media/  demo.mp4 (project demo) and its thumbnail, demo GIFs, MP4s, stills and training curves shown in this README
+           fetch_robots.py, gen_approx_humanoid.py (robot stand-ins), export_mjcf.py, export_usd.py, make_robot_media.sh (robot media),
+           walker_bench.py + plot_walkers.py (walker benchmark and figure)
+docs/media/  demo.mp4 (project demo) and its thumbnail, demo GIFs, MP4s, stills, training curves, walkers.png and walker_bench.json
 train.py   evaluate.py   train_loco.py (robot walkers)
 ```
 Not in git (see `.gitignore`): `tools/` (Blender), `.venv/`, `runs/` (checkpoints), `renders/`, `data/` (generated datasets),
