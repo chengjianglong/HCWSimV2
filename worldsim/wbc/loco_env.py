@@ -93,7 +93,7 @@ def quat_yaw(quat):
 
 REWARD = dict(track_lin=1.0, track_ang=0.5, lin_vel_z=-2.0, ang_vel_xy=-0.05, orientation=-1.0, base_height=-10.0,
               dof_acc=-2.5e-7, action_rate=-0.01, dof_pos_limits=-5.0, alive=0.15, hip_pos=-1.0, contact=0.18,
-              feet_swing_height=-20.0, contact_no_vel=-0.2, torques=-1e-5)
+              feet_swing_height=-20.0, contact_no_vel=-0.2, torques=-1e-5, fall=1.0)
 TRACK_SIGMA = 0.25
 # reward presets (train_loco.py --reward). "speed": for walkers that settle at a fraction of the commanded speed (the
 # exp kernel pays 0.70 at 0.2 of a 0.5 m/s command vs 0.37 standing): a narrower kernel and a linear forward-progress
@@ -103,7 +103,10 @@ TRACK_SIGMA = 0.25
 # turn-progress term), and the hip roll/yaw penalty, which fights the hip yaw a humanoid turns with, is lighter.
 REWARD_PRESETS = dict(default=(dict(), TRACK_SIGMA),
                       speed=(dict(forward=1.0), 0.1),
-                      turn=(dict(forward=1.0, turn=1.0, track_ang=1.0, hip_pos=-0.3, smooth_yaw=1.0), 0.1))
+                      turn=(dict(forward=1.0, turn=1.0, track_ang=1.0, hip_pos=-0.3, smooth_yaw=1.0), 0.1),
+                      # "turn_soft": fine-tuning a "turn" walker that falls more / over-turns: half the turn-progress
+                      # pay, more hip penalty, twice the fall penalty
+                      turn_soft=(dict(forward=1.0, turn=0.5, track_ang=1.0, hip_pos=-0.5, fall=2.0, smooth_yaw=1.0), 0.1))
 YAW_TAU = 0.4  # s, smoothing of the yaw rate for the "turn" preset and the turn stats
 
 
@@ -116,6 +119,7 @@ class LocoEnv:
         extra, self.track_sigma = REWARD_PRESETS[reward]
         self.reward_w = {**REWARD, **extra}
         self.smooth_yaw = bool(self.reward_w.pop("smooth_yaw", 0.0))
+        self.fall_penalty = self.reward_w.pop("fall")
         self.B, self.N, self.device = num_envs, 1, torch.device(device)
         self.obs_dim, self.act_dim = sp.obs_dim, sp.act_dim
         self.rng = np.random.default_rng(seed)
@@ -315,7 +319,7 @@ class LocoEnv:
         fell = (qpos[:, 2] < 0.6 * sp.home_z) | (g[:, 2] > -0.5) | ~np.isfinite(qpos).all(-1)  # g_z = -1 upright
         timeout = self.steps >= self.ep_len
         done = fell | timeout
-        rew = np.where(fell, rew - 1.0, rew)
+        rew = np.where(fell, rew - self.fall_penalty, rew)
         st = self.stats
         st["falls"] += int(fell.sum())
         st["episodes"] += int(timeout.sum())

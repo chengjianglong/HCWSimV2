@@ -38,8 +38,8 @@ def main():
                     help="initial max forward command (m/s), raised by 0.1 whenever tracking is good; <= 0: full range")
     ap.add_argument("--cmd-gate", type=float, default=0.7,
                     help="widen the command range when the robot reaches this share of the commanded speed")
-    ap.add_argument("--reward", default="default", choices=["default", "speed", "turn"],
-                    help="reward preset (worldsim.wbc.loco_env.REWARD_PRESETS); speed: push walkers that stay slow; turn: speed + turning")
+    ap.add_argument("--reward", default="default", choices=["default", "speed", "turn", "turn_soft"],
+                    help="reward preset (worldsim.wbc.loco_env.REWARD_PRESETS); speed: push walkers that stay slow; turn: speed + turning; turn_soft: gentler turn, harsher falls")
     ap.add_argument("--no-gait", action="store_true", help="do not re-record the gait library at the end")
     a = ap.parse_args()
 
