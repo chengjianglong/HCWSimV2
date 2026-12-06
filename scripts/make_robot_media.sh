@@ -17,9 +17,9 @@ TMP=renders/robots
 DEVICE=${DEVICE:-cpu}
 WORLD_REALISM=${WORLD_REALISM:-photo}
 mkdir -p "$OUT" "$TMP"
-gif() {  # gif <video> <out.gif> <start s> <length s> <width>
+gif() {  # gif <video> <out.gif> <start s> <length s> <width> [fps colours bayer_scale]
   "$FF" -v error -y -ss "$3" -t "$4" -i "$1" -vf \
-    "fps=10,scale=$5:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=160:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" "$2"
+    "fps=${6:-10},scale=$5:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=${7:-160}:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=${8:-4}:diff_mode=rectangle" "$2"
 }
 mp4() { "$FF" -v error -y -i "$1" -c:v libx264 -crf 23 -preset slow -pix_fmt yuv420p -movflags +faststart -an "$2"; }
 
@@ -47,7 +47,7 @@ print(next((i for i, x in enumerate(b) if x == 'unitree_g1'), len(b) - 1))")
 [ -f $OUT/robots_world.mp4 ] || $BL -b -P blender/render_rollout.py -- --rollout $TMP/world.npz --camera follow --follow $FOLLOW --engine cycles \
   --device $DEVICE --samples 16 --res 960x540 --frames 240 --realism $WORLD_REALISM --no-goals --out $TMP/world.mp4
 [ -f $OUT/robots_world.mp4 ] || mp4 $TMP/world.mp4 $OUT/robots_world.mp4
-gif $TMP/world.mp4 $OUT/robots_world.gif 0.5 9 480
+gif $TMP/world.mp4 $OUT/robots_world.gif 0.5 7 480 8 128 5  # photo grass + moving camera: keep it ~6 MB
 "$FF" -v error -y -ss 6 -i $TMP/world.mp4 -frames:v 1 -q:v 3 $OUT/robots_world.jpg
 
 # --- kitchen: the same episode (seed 3) done by a person, a Unitree G1 and the Figure 02 stand-in --------
