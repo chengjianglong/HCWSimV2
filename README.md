@@ -399,7 +399,7 @@ Benchmark of `best.pt` (gen 79) at the last stage: 6 people, 4 robots, 8 cars, 6
 
 | | Success | Goals / min | Collision rate | Human–robot contact | Within 1.2 m of a person |
 |---|---|---|---|---|---|
-| People | 94% | 3.7 | 2.0% | – | – |
+| Everyone | 94% | 3.7 | 2.0% | – | – |
 | Robots | 88% | 2.7 | 2.3% | 0.24% | 29% of steps |
 
 On the same benchmark with 10 people and no robots, the fine-tuned policy keeps its human skills. Against the
@@ -413,6 +413,30 @@ human-only `runs/world/best.pt` on the world with the kitchen:
 Robots are slower (≈0.76 m/s against 0.98 m/s for people), which accounts for most of their lower goal rate. The
 4-robot stage had only three generations of training, so a longer run should improve it further
 (`train.py --resume runs/world_robots --generations 120`).
+
+**Fine-tune with the walkers' limits** (`runs/world_robots_ft`): those numbers are for robots with their rated
+speeds. Once `configs/robots.json` took the speed and turn limits the MuJoCo walkers actually reach, the same policy
+lost ground, so it was fine-tuned for 20 generations on the 4-robot stage (population 8, 1024 worlds, two GPUs,
+about 3 hours; best member from gen 15):
+
+```bash
+.venv/bin/python train.py --config configs/world_robots_ft.yaml --name world_robots_ft
+```
+
+Same benchmark (6 people, 4 robots, 8 cars, 64 worlds, 60 s, kinematic robots), both with the walkers' limits:
+
+| Policy | | Success | Goals / min | Collision rate | Human–robot contact | Within 1.2 m of a person |
+|---|---|---|---|---|---|---|
+| Before (`runs/world_robots`) | Everyone | 91.1% | 3.5 | 1.9% | – | – |
+| | Robots | 77.3% | 2.1 | 2.4% | 0.22% | 27% of steps |
+| Fine-tuned (`runs/world_robots_ft`) | Everyone | 93.4% | 3.8 | 1.5% | – | – |
+| | Robots | 81.4% | 2.3 | 1.8% | 0.18% | 28% of steps |
+
+The fine-tune recovers about a third of the robot success lost to the slower limits (88% → 77% → 81%) and brings
+human–robot contact under the 0.2% gate. Robots now average 0.64 m/s, so their goal rate stays below the rated-speed
+run. With 10 people and no robots it is still as good as before: 99.3% success, 5.0 goals / min, 1.4% collisions
+(`runs/world_robots` on the same 60 s benchmark: 99.1%, 4.8, 1.6%). Robot success moved between 76% and 82% from
+generation to generation without a clear trend, so more generations of the same setup are unlikely to add much.
 
 ### Physics: robots walking in MuJoCo
 `evaluate.py --physics` closes the loop between the navigation policy and the robots' walkers:
