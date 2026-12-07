@@ -182,10 +182,13 @@ def ego_mosaic(ep_dir, out):
 
 
 # ----------------------------------------------------------------------------------------- editing
-def segment(out, src, dur, captions=(), start=0.0, still=False, zoom=False):
+def segment(out, src, dur, captions=(), start=0.0, still=False, zoom=False, pad=False):
     """One normalised 1280x720/30fps segment with timed captions and fades from/to black."""
     args = (["-loop", "1", "-t", str(dur), "-i", src] if still else ["-ss", str(start), "-t", str(dur), "-i", src])
     base = f"scale={W}:{H}:flags=lanczos,setsar=1,fps={FPS}"
+    if pad:  # keep the clip's aspect ratio on a navy frame
+        base = (f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0x0f1a2b,setsar=1,fps={FPS}")
     if zoom:
         n = int(dur * FPS)
         base = (f"scale={2 * W}:{2 * H},zoompan=z='min(1+0.10*on/{n},1.10)':x='iw/2-(iw/zoom/2)':"
@@ -208,6 +211,8 @@ def main():
     ap.add_argument("--room", default=os.path.join(ROOT, "renders", "showcase", "rollout_corner.mp4"))
     ap.add_argument("--chart", default=os.path.join(ROOT, "docs", "media", "training.png"))
     ap.add_argument("--ego", nargs="*", default=[], help="raw egocentric episode folders to show (episode_NNNNNN)")
+    ap.add_argument("--robots", help="follow-camera clip of the robots walking under physics (renders/robots/world.mp4)")
+    ap.add_argument("--robot-ego", help="a robot doing the kitchen task (renders/robots/kitchen_g1.mp4)")
     ap.add_argument("--out", default=os.path.join(ROOT, "docs", "media", "demo.mp4"))
     a = ap.parse_args()
     v = lambda n: os.path.join(a.demo, n)  # noqa: E731
@@ -215,17 +220,20 @@ def main():
     p = lambda n: os.path.join(tmp, n)  # noqa: E731
 
     cap_specs = {
-        "c1": ("Live rollout · trained policy", "Six digital humans share a house, a kitchen, a garden and a street with eight cars"),
-        "c2": ("No scripted paths", "Each person picks a goal and plans a route through doors, the garden gate and the crossing"),
+        "c1": ("Live rollout · trained policy", "Six digital humans and four humanoid robots share a house, a kitchen, a garden and a street with eight cars"),
+        "c2": ("No scripted paths", "Every person and robot picks a goal and plans a route through doors, the garden gate and the crossing"),
         "c4": ("The world · configs/world.json", "A living room, a kitchen built onto it, a fenced back garden, a front yard and a two-lane street"),
         "c11": ("The kitchen · configs/kitchen.json", "Built onto the house; an open door joins it to the living room"),
         "c12": ("New goals", "Fridge, stove, chopping counter and island, so people walk between the two rooms"),
         "c13": ("Inside the kitchen", "The same kitchen is the set for the egocentric chopping data"),
-        "c5": ("Traffic model", "Cars follow each other (IDM) and stop for people in their lane"),
+        "c5": ("Traffic model", "Cars follow each other (IDM) and stop for people and robots in their lane"),
         "c6": ("Distracted drivers", "A quarter of drivers only notice people within 7 m, so people learn to look first"),
         "c7": ("Back garden", "Patio, BBQ, beds, bench and shed, reached through the back door or the side gate"),
         "c8": ("Navigation", "Routes come from a GPU navigation grid; road cells cost 4×, so people use the crossing"),
         "c9": ("Results · world run, 6 people and 8 cars", "99.9% goal success at 5.8 goals/min; collisions down from 7% to 0.7% of steps; car hits 0.01%"),
+        "c14": ("Humanoid robots · MuJoCo physics", "Unitree G1 and H1 on Unitree's walking policies; the grey stand-ins and AgiBot X1 on walkers trained here"),
+        "c15": ("One policy for everyone", "It steers people and robots alike; with the walkers' real speed limits the robots reach 81% of their goals"),
+        "c16": ("The same task by a robot", "A Unitree G1 chops the apple, filmed by its own head camera (left); joint angles are logged per frame"),
         "c10": ("Room mode · Cycles", "Photo-realistic Microsoft Rocketbox avatars with motion-captured gaits"),
     }
     for k, (label, text) in cap_specs.items():
@@ -233,7 +241,7 @@ def main():
 
     bg = backdrop(v("cutaway.mp4"), 6)
     title_card(p("title.png"), bg, "Technical demo", "Human-Centric World Simulation",
-               "Digital humans that learn to share a house, a garden and a busy street, and first-person data for robots",
+               "Digital humans and humanoid robots that learn to share a house, a garden and a busy street",
                "PPO + recursive self-improvement · PyTorch · Blender 4.2")
     title_card(p("end.png"), bg, "Open source on GitHub", "Human-Centric World Simulation",
                "github.com/chengjianglong/human-centric-world-simulation",
@@ -250,6 +258,7 @@ def main():
         (v("street.mp4"), 9, [("c5", 0.5, 4.6), ("c6", 4.6, 8.6)], dict(start=0.5)),
         (v("garden.mp4"), 7, [("c7", 0.5, 6.6)], dict(start=0.3)),
         (v("aerial.mp4"), 7, [("c8", 0.5, 6.6)], dict(start=0.3)),
+        *([(a.robots, 11, [("c14", 0.5, 5.6), ("c15", 5.6, 10.6)], dict(start=0.5))] if a.robots else []),
         (p("loop.png"), 8, [], dict(still=True)),
         (p("chart.png"), 7, [("c9", 0.6, 6.6)], dict(still=True)),
         (a.room, 9, [("c10", 0.5, 8.6)], dict(start=2)),
@@ -264,6 +273,8 @@ def main():
             clip = p(f"ego{j}.mp4")
             dur = ego_mosaic(ep, clip)
             segs.append((clip, round(dur, 1), [], {}))
+    if a.robot_ego:
+        segs.append((a.robot_ego, 8, [("c16", 0.5, 7.6)], dict(pad=True)))
     segs.append((p("end.png"), 6, [], dict(still=True, zoom=True)))
     parts = []
     for i, (src, dur, caps, kw) in enumerate(segs):

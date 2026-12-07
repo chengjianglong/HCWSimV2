@@ -2,10 +2,11 @@
 
 <p align="center">
   <img src="docs/media/world_cutaway.gif" width="760"
-       alt="Six photo-realistic digital humans moving through a cut-away house with a kitchen, its garden and a street with traffic">
+       alt="Six photo-realistic digital humans and four humanoid robots moving through a cut-away house with a kitchen, its garden and a street with traffic">
   <br>
-  <sub>Six learned walking policies share a house with a kitchen, a garden and a street with eight cars: they go through
-  the doors and the garden gate, cross at the zebra crossing, and the cars brake for them. The view then moves in on the
+  <sub>Six people and four humanoid robots, all steered by one learned policy, share a house with a kitchen, a garden
+  and a street with eight cars. They go through the doors and the garden gate and cross at the zebra crossing, and
+  the cars brake for them. The robots (white and grey) walk under MuJoCo physics. The view then moves in on the
   kitchen, where people come through the open door from the living room. Roof cut away; photo-real scene (scanned
   materials, real trees and grass, HDRI sky) path-traced in Blender Cycles.
   Full videos: <a href="docs/media/world_cutaway.mp4">whole lot</a> · <a href="docs/media/world_house.mp4">house and kitchen</a></sub>
@@ -15,39 +16,53 @@
   <a href="docs/media/demo.mp4"><img src="docs/media/demo_thumb.jpg" width="560"
      alt="Project demo video: the roof-off house with people walking from the living room into the kitchen"></a>
   <br><b>▶ <a href="docs/media/demo.mp4">Watch the 2-minute project demo</a></b>
-  (the world and its kitchen, the training loop, the results and the egocentric camera data, with captions)</p>
+  (the world and its kitchen, the robots, the training loop, the results and the egocentric camera data, with captions)</p>
 
-Several digital humans share a 3D world built in Blender: a furnished house with a kitchen joined to the living
-room by an open door, its back garden, the front yard, and a street with moving cars, a zebra crossing and a bus stop. Their walking
-policies are trained in PyTorch with PPO across two GPUs. A *recursive self-improvement* loop
-improves them generation by generation: population-based training, self-play against elite past
-policies, distillation of the best policies into new students, and an automatic curriculum.
-The learned trajectories go back into Blender, where photo-realistic Microsoft Rocketbox avatars
-walk them with motion-captured gaits. Results are rendered as videos or saved as `.blend` and `.bvh` files.
-The same kitchen also produces first-person, multi-camera data of a woman chopping an apple, for training
-vision-language-action (VLA) models. [Humanoid robots](#humanoid-robots) can share the world too: Unitree G1 and
-H1, AgiBot X1, and stand-ins for Figure 02 and Tesla Optimus. They walk among the people, under MuJoCo physics,
-chop the apple with their own cameras, and export to MuJoCo and Isaac Sim.
+Digital humans and humanoid robots share a 3D world built in Blender: a furnished house with a kitchen joined to
+the living room by an open door, its back garden, the front yard, and a street with moving cars, a zebra crossing
+and a bus stop.
+
+- **People.** Their walking policies are trained in PyTorch with PPO across two GPUs. A *recursive
+  self-improvement* loop improves them generation by generation: population-based training, self-play against
+  elite past policies, distillation of the best policies into new students, and an automatic curriculum. The
+  learned trajectories go back into Blender, where photo-realistic Microsoft Rocketbox avatars walk them with
+  motion-captured gaits.
+- **[Humanoid robots](#humanoid-robots).** Unitree G1 and H1, AgiBot X1, and stand-ins for Figure 02 and Tesla
+  Optimus join the same world. One policy steers people and robots alike, and each robot walks on its own walker
+  under MuJoCo physics. The scenes export to MuJoCo and Isaac Sim.
+- **[Egocentric data](#egocentric-kitchen-data-for-vla-training).** The same kitchen produces first-person,
+  multi-camera data of a woman, or a robot, chopping an apple, for training vision-language-action (VLA) models.
+
+Results are rendered as videos or saved as `.blend` and `.bvh` files.
+
+**Contents:** [Demos](#demos) · [Overview](#overview) · [Quick start](#quick-start) · [The world](#the-world-configsworldjson) ·
+[How it works](#how-it-works) · [Training results](#training-results) · [Humanoid robots](#humanoid-robots) ·
+[Egocentric kitchen data](#egocentric-kitchen-data-for-vla-training) · [Photo-realism and sim-to-real](#photo-realism-and-sim-to-real) ·
+[Make it your place](#make-it-your-place) · [Layout](#layout) · [Notes](#notes)
 
 ## Demos
-All clips are rollouts from trained checkpoints (no scripted paths): every person picks its own next goal, plans a route
-and walks it; the motion-captured gait is time-scaled to the learned speed. Click a title for the full-length MP4.
+All clips are rollouts from trained checkpoints (no scripted paths): every person and robot picks its own next goal,
+plans a route and walks it. The people's motion-captured gait is time-scaled to the learned speed; the robots replay
+the joint angles their walkers produced in MuJoCo. Click a title for the full-length MP4.
+The world clips are one 25 s rollout of `runs/world_robots_ft/best.pt` seen from six cameras: 6 people, 8 cars and
+4 robots (an AgiBot X1, a Unitree H1 and the Figure 02 and Optimus stand-ins). No robot fell, and a robot touched a
+person in 3 of 500 steps.
 The [project demo](docs/media/demo.mp4) (about 2 min, captioned) strings these clips together with the top-down map,
-the self-improvement loop, the training results and two multi-view egocentric chopping episodes.
+the self-improvement loop, the training results, two multi-view egocentric chopping episodes and a robot doing the same task.
 
 | [**Living room and kitchen**](docs/media/world_house.mp4) | [**Inside the kitchen**](docs/media/world_kitchen_inside.mp4) |
 |:---:|:---:|
-| <img src="docs/media/world_house.gif" width="400" alt="Roof-off view from the east: people walk from the living room through the open door into the kitchen"> | <img src="docs/media/world_kitchen_inside.gif" width="400" alt="Corner camera inside the kitchen: people come in through the door from the living room"> |
-| The kitchen is built onto the house; people walk through the open door to the fridge, the stove, the counter and the island. | A corner camera under the kitchen ceiling, facing the door to the living room. The same kitchen is the set for the egocentric data. |
+| <img src="docs/media/world_house.gif" width="400" alt="Roof-off view from the east: people walk from the living room through the open door into the kitchen"> | <img src="docs/media/world_kitchen_inside.gif" width="400" alt="Corner camera inside the kitchen: people come in through the door from the living room, where a robot walks past"> |
+| The kitchen is built onto the house; people walk through the open door to the fridge, the stove, the counter and the island. | A corner camera under the kitchen ceiling, facing the door to the living room, where a robot passes. The same kitchen is the set for the egocentric data. |
 | [**Street crossing**](docs/media/world_street.mp4) | [**Back garden**](docs/media/world_garden.mp4) |
-| <img src="docs/media/world_street.gif" width="400" alt="People crossing the street at the zebra crossing while cars yield"> | <img src="docs/media/world_garden.gif" width="400" alt="People walking around the patio, beds and shed in the back garden"> |
-| People use the zebra crossing; attentive drivers brake and wait (IDM car-following with pedestrian yielding). | Patio, vegetable and flower beds, bench and shed; the side gate links the garden to the street. |
+| <img src="docs/media/world_street.gif" width="400" alt="A person and a white humanoid robot crossing the street at the zebra crossing between cars"> | <img src="docs/media/world_garden.gif" width="400" alt="People walking between the patio and the beds in the back garden while a white humanoid robot walks past a planter"> |
+| A person and the Optimus stand-in use the zebra crossing; attentive drivers brake and wait (IDM car-following with pedestrian yielding). | Patio, vegetable and flower beds, bench and shed, with the Figure 02 stand-in walking among the people. The side gate links the garden to the street. |
 | [**Aerial view**](docs/media/world_aerial.mp4) | [**Room mode** (Cycles)](docs/media/room_corner.mp4) |
-| <img src="docs/media/world_aerial.gif" width="400" alt="Aerial view of the whole lot and street with traffic"> | <img src="docs/media/room.gif" width="400" alt="Three Rocketbox avatars walking between furniture in the living room"> |
-| The whole lot: the house and its kitchen, fenced garden, front yard, sidewalks, two-lane street and bus stop. | The original living-room task with photo-realistic Microsoft Rocketbox avatars, path-traced in Cycles. |
-| [**Humanoid robots in the world**](docs/media/robots_world.mp4) | [**A robot chops the apple**](docs/media/robots_kitchen.mp4) |
-| <img src="docs/media/robots_world.gif" width="400" alt="A Unitree G1, an H1 and two grey stand-in robots walking under MuJoCo physics among people in the garden"> | <img src="docs/media/robots_kitchen.gif" width="400" alt="Unitree G1 chopping an apple, head camera and scene camera"> |
-| A Unitree G1, an H1 and the Figure 02 and Optimus stand-ins walk in MuJoCo on their walkers, steered by the navigation policy among people. See [Humanoid robots](#humanoid-robots). | The kitchen task done by a Unitree G1, from its head camera and a scene camera; arms by MuJoCo IK. |
+| <img src="docs/media/world_aerial.gif" width="400" alt="Aerial view of the whole lot and street with traffic, people and robots"> | <img src="docs/media/room.gif" width="400" alt="Three Rocketbox avatars walking between furniture in the living room"> |
+| The whole lot: the house and its kitchen, fenced garden, front yard, sidewalks, two-lane street and bus stop. | The original living-room task (people only) with photo-realistic Microsoft Rocketbox avatars, path-traced in Cycles. |
+| [**A robot up close**](docs/media/robots_world.mp4) | [**A robot chops the apple**](docs/media/robots_kitchen.mp4) |
+| <img src="docs/media/robots_world.gif" width="400" alt="Follow camera on a Unitree G1 walking under MuJoCo physics through the back garden, past two people"> | <img src="docs/media/robots_kitchen.gif" width="400" alt="Unitree G1 chopping an apple, head camera and scene camera"> |
+| A follow camera on a Unitree G1 walking in MuJoCo on Unitree's own walking policy, steered through the garden past two people. See [Humanoid robots](#humanoid-robots). | The kitchen task done by a Unitree G1, from its head camera and a scene camera; arms by MuJoCo IK. |
 
 <p align="center">
   <img src="docs/media/world_top.jpg" width="760" alt="Top-down orthographic map of the world">
@@ -56,9 +71,12 @@ the self-improvement loop, the training results and two multi-view egocentric ch
 
 Re-create all of these, including the demo video, from your own checkpoints with `scripts/make_demo_media.sh`
 (and the robot media with `scripts/make_robot_media.sh`).
-It renders the photo-real scenes with Cycles; `DEVICE=cpu scripts/make_demo_media.sh` renders on the CPU instead
+By default the world rollout has 6 people and 4 robots under physics (`ROBOTS=0` for people only), and renders that
+already exist in `renders/demo` are skipped. It renders the photo-real scenes with Cycles, in about 2 h on the two
+GPUs; `DEVICE=cpu scripts/make_demo_media.sh` renders on the CPU instead
 (about 5 h on a 20-thread Xeon, ~8 GB RAM), e.g. while the GPUs are busy training. To re-cut only the video from existing renders, run `scripts/make_demo_video.py`.
 
+## Overview
 There are two modes, each with its own spec and training config:
 
 | Mode | Spec | Training config | What the humans do |
@@ -66,7 +84,8 @@ There are two modes, each with its own spec and training config:
 | **World** | `configs/world.json` (includes `room.json`) | `configs/world.yaml` | Move between rooms, garden, yard and street: through doors and the garden gate, across the road at the crossing, around traffic |
 | **Room** | `configs/room.json` | `configs/default.yaml` | Walk between furniture inside the living room only |
 
-A third pipeline, the **egocentric kitchen** (`configs/kitchen.json`), produces multi-view first-person manipulation
+World mode can also include humanoid robots (`configs/world_robots.yaml`, `configs/world_robots_ft.yaml`); see
+[Humanoid robots](#humanoid-robots). A third pipeline, the **egocentric kitchen** (`configs/kitchen.json`), produces multi-view first-person manipulation
 data for VLA training rather than walking policies; see [Egocentric kitchen data](#egocentric-kitchen-data-for-vla-training).
 
 ```
@@ -130,152 +149,126 @@ was trained with unless you pass `--spec`, `--agents` or `--cars`.
 
 Each render also saves an animated `.blend` next to the video, so you can open it in Blender and scrub the timeline.
 
-## Egocentric kitchen data for VLA training
-<p align="center">
-  <img src="docs/media/ego_views.jpg" width="860" alt="Seven synchronized camera views of a woman chopping an apple: head, chest, both wrists and three scene cameras">
-  <br><sub>Two episodes rendered in the house (`--scene house`), three moments each, all seven cameras. Every frame comes with both hands' 6-DoF poses, the grip
-  state and every camera's intrinsics and pose. <a href="docs/media/ego_views.gif">Animated version</a> ·
-  all seven views as video in the <a href="docs/media/demo.mp4">project demo</a> (from 1:30)</sub>
-</p>
-
-A woman chops an apple on a cutting board in a procedurally built kitchen, and a body-worn camera rig films it:
-
-- **Scene** (`configs/kitchen.json`, `blender/build_kitchen.py`): counters along two walls with a sink under the
-  window, a stove and hood, a fridge, wall cabinets, an island with stools, and small props. It uses the same schema
-  as `room.json`. The west wall has an open door to the living room. In the world (below) the kitchen is built onto
-  the house, and `--scene house` renders the episodes there, with the living room visible through the doorway.
-- **The cook** (`blender/chop.py`):
-  - A Rocketbox woman, with her body from the `f_work_table` mocap clip. Rocketbox has no cutting mocap, so her arms are procedural.
-  - An analytic two-bone IK, solved on top of the mocap, moves each wrist to a target and orients the hand. It is
-    solved from joint positions, because the imported bones' tails aren't the next joint, and it blends in from the mocap pose.
-  - The right-hand target is the knife's grip frame. She reaches for the knife lying on the board, grips it, turns it
-    upright, and chops. Each stroke lifts and drops the blade, then steps sideways by one slice width.
-  - Her left hand holds the apple in a claw grip and steps back after each cut.
-  - The apple is pre-split with `bmesh` into pieces with flesh-coloured cut faces. Each piece tips over when its cut lands.
-  - The head turns toward the work (knife, then the cut line) with small saccades. Wrists never dip into the worktop.
-- **Cameras** (`blender/ego_rig.py`):
-
-  | View | Mount | FOV |
-  |---|---|---|
-  | `head` | glasses, between the eyebrows, pitched down 30° | 110° (`--fisheye` = equisolid fisheye, Cycles) |
-  | `chest` | GoPro-style chest mount | 120° |
-  | `left_wrist`, `right_wrist` | watch position on the back of each wrist, looking along the hand (like a robot's wrist camera) | 100° |
-  | `scene_front`, `scene_left`, `scene_right` | fixed, looking at the board | 60–70° |
-
-  The bone axes from the FBX import are arbitrary, so the head and chest frames are calibrated in the rest pose
-  (facing = the head→nose direction), and the wrist frames come from the elbow→wrist direction. Each body mount also
-  gets a small random offset per episode (about 6 mm and 2°).
-- **Randomised per episode** (`blender/gen_ego_episodes.py`):
-  - One of three women, plus the mocap window.
-  - The apple: colour (red, green, yellow or pink), size and shape.
-  - The task: number of cuts (3–6) and chopping speed (1.1–1.8 Hz).
-  - The setting: where she stands along the counter, board placement, the materials (cabinets, worktop, backsplash,
-    floor and walls), sun and ceiling-light intensity and colour, and 0–3 distractor apples in the fruit bowl.
-  - The instruction, from templates ("slice the green apple on the cutting board", "cut the red apple into 5 pieces", ...).
-- **States and actions** (`worldsim/ego.py`), in the same layout as LIBERO, so LIBERO-pretrained policies line up:
-  - `state` [8]: wrist position, wrist axis-angle, finger widths.
-  - `action` [7]: Δposition, Δaxis-angle, gripper ±1.
-  - By default the poses are in the **head-camera frame at time t** (`--ref world` for the world frame). Expressing the
-    t→t+1 deltas in the frame at t means head motion isn't counted as hand motion.
-  - Both-hands variants: `state.both_hands` [20] and `action.both_hands` [14].
-
-```bash
-tools/blender/blender -b -P blender/build_kitchen.py                         # assets/kitchen.blend
-scripts/gen_ego_data.sh 200 2           # 200 episodes on 2 parallel jobs, then both exports (resumable)
-# or step by step:
-tools/blender/blender -b -P blender/gen_ego_episodes.py -- --out data/ego_raw --episodes 10 --start 0 --seed 0
-tools/blender/blender -b -P blender/gen_ego_episodes.py -- --scene house --out data/ego_house --episodes 10  # in the whole house
-SCENE=house RAW=data/ego_house scripts/gen_ego_data.sh 200 1    # the same, batched
-.venv/bin/python scripts/ego_to_lerobot.py --raw data/ego_raw --out data/ego_lerobot        # LeRobot v2.0, all views
-.venv/bin/python scripts/ego_to_vlaqwen.py --raw data/ego_raw --out data/ego_vlaqwen --views head right_wrist
-.venv/bin/python scripts/ego_preview.py --raw data/ego_raw --episodes 0 1 --sheet preview.jpg --gif preview.gif
-```
-
-**Outputs:**
-- **Raw episodes** (`data/ego_raw/episode_NNNNNN/`): one PNG folder per camera, plus `episode.json`. The JSON holds
-  the instruction, the per-frame hand, knife and camera poses (OpenCV cam-to-world), the grip, the phase label, and the
-  intrinsics.
-- **LeRobot v2.0** (`data/ego_lerobot`): parquet files, one h264 mp4 per camera per episode, per-frame extrinsics,
-  phase and cut count, and `meta/{info,episodes,tasks,stats,cameras}`.
-- **vla-qwen format** (`data/ego_vlaqwen`): `images.u8` [N, 2, 224, 224, 3], `arrays.npz` and `meta.json`, the same
-  files vla-qwen's `prepare_data.py` writes for LIBERO. vla-qwen's `LiberoDataset` loads it unchanged with
-  `train.py --data`. Any two views can be chosen with `--views`.
-
-Options for `gen_ego_episodes.py`:
-- `--scene kitchen|house`: the standalone kitchen (`assets/kitchen.blend`), or the kitchen inside the whole house
-  (`assets/world.blend`). For `house`, the house is moved so the kitchen's corner is the origin, so poses and
-  actions are in the same frame in both scenes.
-- `--res 256` (square), `--fps 10`, `--engine eevee|cycles`, `--device gpu|cpu` (Cycles), `--samples 8`, `--fisheye` (Cycles).
-- `--views ...` renders a subset of the cameras.
-- `--no-render` writes the poses only, and `--keep-blend` saves the animated scene.
-
-Each episode records the maximum wrist-to-target error of its IK; over a 20-episode batch it was 1.6–4.4 cm (median 3.0 cm).
-
-## Photo-realism and sim-to-real
-The point of simulated data is to train models that work on real cameras, so the scenes and the cameras that film
-them are made as close to real ones as we can, and the remaining gap is measured.
+## The world (`configs/world.json`)
+The world wraps the room in its surroundings. Coordinates continue from the room's: the origin
+is the living room's inside south-west corner, the street is to the south (−y), and the garden is to the north (+y).
 
 <p align="center">
-  <img src="docs/media/photoreal_world.jpg" width="860" alt="Before and after: the procedural world vs photo-scanned materials, real trees, grass and street furniture under an HDRI sky">
-  <br><sub>The same world, cameras and Cycles settings, before and after: procedural (left) vs photo-scanned
-  materials, real models and an HDRI sky (right). Colliders, routes and checkpoints are unchanged.</sub>
-</p>
-<p align="center">
-  <img src="docs/media/photoreal_ego.jpg" width="860" alt="One egocentric episode three ways: procedural, photo-real render, and photo-real with the simulated camera sensor">
-  <br><sub>One egocentric episode (same seed, identical hand motion) three ways: the procedural kitchen, the
-  photo-real render (Cycles, randomised textures, HDRI and clutter), and the same frames through the simulated
-  camera (lens distortion, vignetting, exposure and white balance, noise, compression).</sub>
+  <img src="docs/media/world_kitchen.jpg" width="640" alt="The house from the east with its roof off: a person in the kitchen in front, and the open door into the living room">
+  <br><sub>The house with its roof off, seen from the east, during a rollout. The kitchen is in front, and the open
+  door in its west wall leads into the living room.</sub>
 </p>
 
-**Photo-scanned assets** (`configs/assets.json`, all CC0 from [Poly Haven](https://polyhaven.com)):
-`python3 scripts/fetch_assets.py` downloads about 1.8 GB into `assets/polyhaven/` (not in git). With the assets
-present, the three builders use them and write to `assets/photoreal/`. The procedural scenes in `assets/` stay as
-the offline fallback (`--realism procedural`).
-- **Materials** (`blender/pbr.py`): scanned colour, roughness, normal and AO maps for walls, ceilings, wood and
-  tiled floors, cabinets, worktops, the backsplash, fabrics, rugs, lawn, soil, asphalt, pavements, pavers, siding,
-  brick, roof tiles and fences.
-  - Projection: they are box-projected in world space at the scan's real-world size, so they need no UVs and keep
-    true scale.
-  - Colour: each material is matched to the spec colour (its *albedo*). The photo keeps its detail, but its average
-    colour is the one in `room.json` / `kitchen.json` / `world.json`, or the one the egocentric generator draws.
-- **Models** (`blender/models.py`): real furniture and plants are fitted *inside* each JSON box, so the colliders,
-  routes and checkpoints don't change.
-  - Indoors: sofa, coffee and dining tables, chairs, bookshelf, potted plants, bar stools, kettle, fruit bowl, herb pot.
-  - Outdoors: trees, shrubs, the bench, the patio table, street lamps, bins and the AC unit.
-  - Scattered with geometry nodes: about 9,000 grass clumps on the lawn, and flowers and vegetables in the beds.
-  - Clutter: 3–8 everyday objects (vases, pots, books, a clock, bananas, ...) on the free worktops.
-- **Light**: an HDRI sky (sunny or overcast gardens) lights the scene through the windows, sun included. Cycles
-  path-traces it; EEVEE extracts the sun from it for shadows.
-- **Rendering** (`gen_ego_episodes.py --engine cycles`, the default in `gen_ego_data.sh`): adaptive sampling,
-  denoising, indirect clamping, and 0.5-shutter motion blur as a real exposure has. A 78-frame, 7-view episode at
-  256 px and 32 samples took 25 min on a shared RTX A2000 (EEVEE: a few minutes), so EEVEE (`ENGINE=eevee`) remains
-  the fast option and still gets the photo assets.
+- **House**: the room's walls become solid colliders. The **front door** (south) and the **patio door**
+  (north) are the only ways through, and both are drawn swung open, with their leaves as colliders.
+  Outside, the house has siding, a gable roof, and a porch canopy with a light.
+- **Kitchen** (`configs/kitchen.json`, the same one the egocentric data uses): built onto the east side of the
+  house, with its own lower roof. An **open door** in the shared wall joins it to the living room. The fridge,
+  the stove, the chopping counter and the island are goals, so people walk between the two rooms.
+- **Back garden**: patio with table and umbrella, barbecue, vegetable and flower beds, two trees, a bench
+  and a shed, all fenced. A **garden gate** with an arbour on the west side leads round to the front.
+  The kitchen fills the east side of the house, and the bins stand in front of it.
+- **Front**: path, porch step, shrubs, mailbox, a tree, and the sidewalk with street lamps.
+- **Street**: two 3.5 m lanes with centre and edge markings, a zebra crossing in front of the house with
+  tactile paving, and the far sidewalk with a **bus stop**. Neighbouring houses and street trees form the backdrop.
+- **Cars** (`worldsim/traffic.py`):
+  - They drive both lanes at 6–12 m/s, looping round off-screen. They follow each other using the
+    Intelligent Driver Model and brake for people in or next to their lane ahead.
+  - Braking is capped at 8 m/s², and a quarter of drivers are *distracted*: they only notice people
+    within 7 m. Stepping out in front of a car is genuinely dangerous.
+- **Goals**: 29 named places across the house, kitchen, garden, yard and street (sofa, bookshelf, fridge, back door, patio table,
+  garden bench, shed, bins, mailbox, bus stop, ...), or random reachable spots off the road.
 
-**Domain randomisation** (per episode, recorded under `domain` in `episode.json`):
-- the texture variant of the cabinets, worktop, backsplash, floor and walls, on top of the colour palette;
-- the HDRI sky, its rotation and strength;
-- the clutter: which objects, how many, and where.
+**What the humans get in the world:**
+- **Routes** (`worldsim/nav.py`):
+  - **Route distances:** the world is divided into 0.25 m cells. The shortest walkable path between every
+    pair of cells is computed on the GPU at start-up (wavefront relaxation, ~3 s, ~130 MB).
+  - **Crossing preference:** road cells outside the crossing count as 4× longer, so routes use the zebra
+    crossing unless the detour is long.
+  - **Reward:** progress is measured along the *route*. Going from the sofa to the bus stop (23 m by route,
+    17 m in a straight line) starts by walking away from it, towards the front door.
+  - **Observation:** each human sees a waypoint about 1 m ahead on the route.
+- **Traffic awareness**: cars appear in the lidar, and the 2 nearest cars' relative position and velocity
+  are part of the observation, along with flags for being indoors, on the road, or on the crossing.
+- **Penalties**:
+  - Being hit by a car costs −10 per step in the reward and −300 × car-hit rate in the PBT fitness.
+  - Walking on the road outside the crossing (jaywalking) costs −0.05 per step.
 
-It uses its own random stream, so a given seed still produces exactly the same hand motion as the procedural pipeline.
+## How it works
+**Environment (`worldsim/env.py`)**: B worlds × N humans are simulated together as tensors on the GPU.
+- **Bodies:** each human is a 0.25 m disc with unicycle dynamics (acceleration and turn-rate control, max 1.5 m/s).
+- **Collisions:** contacts with rotated boxes (walls, furniture, fences, garden objects), other humans
+  and cars are resolved every step. Cars are tested over their swept path, so a fast car can't pass through anyone.
+- **Observations**:
+  - Room: 43 numbers (16-ray 360° lidar, the goal in the body frame, own velocity, pose, and the 3 nearest humans).
+  - World: 59 numbers, adding the route waypoint and distance, the indoor/road/crossing flags, and the 2 nearest cars.
+- **Reward:** pays for progress and arrivals, and penalises bumps, personal-space intrusion (< 0.8 m),
+  jerky control, and in the world, car hits and jaywalking.
 
-**Simulated cameras** (`worldsim/sensor.py`, applied by both exporters; `--sensor none` gives the clean renders):
-- Each episode is filmed by its own simulated device per view (head glasses, chest, wrist and scene cameras each
-  have a profile). The device adds:
-  - lens distortion (OpenCV Brown–Conrady), vignetting;
-  - exposure and white-balance error;
-  - shot and read noise in linear light, lateral chromatic aberration;
-  - JPEG compression (LeRobot videos are H.264 as well).
-- Geometry stays exact: the exported intrinsics are the distorted camera's (K plus `dist` k1, k2, p1, p2, k3), stored
-  per episode in `meta/episodes.jsonl` (LeRobot) or `meta.json` `sensors` (vla-qwen). A test checks that a point
-  lands where `cv2.projectPoints` would put it.
+**Policy and learning (`policy.py`, `ppo.py`)**:
+- **Policy:** an actor-critic MLP with observation normalisation built in.
+- **PPO:** with GAE; every human a member controls shares its policy.
+- **Self-play:** in half of the worlds, the other humans are a *frozen opponent* (`selfplay.py`),
+  drawn from the elite archive or the current population.
 
-**Measuring the gap** (`scripts/sim2real_metric.py`): KID and FID on Inception-v3 features between rendered frames and
-a folder of real frames. Use, for example, a few thousand frames sampled from EPIC-KITCHENS or Ego4D, downloaded
-under their licences. Run it on the procedural and the photo-real datasets to see how much closer each step gets:
-```bash
-.venv/bin/python scripts/sim2real_metric.py --real data/real/epic_frames --views head \
-    --sim procedural=data/ego_raw photoreal=data/ego_photo --sensor realistic --out gap.json
-```
+**Recursive self-improvement (`train.py`, `pbt.py`, `distill.py`)**: each generation:
+1. Each of the 8 members trains with PPO (4 per GPU, one worker process per GPU).
+2. Each member is scored on a fixed-seed benchmark:
+   `score = goals/min × success − 80 × collision rate − 300 × car-hit rate`.
+3. Exploit/explore: the bottom 25% copy the top 25%'s weights and mutate lr, entropy, clip,
+   γ and λ. Sometimes the network width changes too, and the parent is then distilled into the new size.
+4. The best policies enter an elite archive, where they become self-play opponents and teachers.
+5. Every 5 generations, the worst member is reborn as a student distilled from the top-3
+   elites (DAgger-style), and then keeps improving with RL.
+6. Curriculum: once the best member clears the threshold, the next stage starts.
+
+   | Mode | Threshold | Stages |
+   |---|---|---|
+   | Room | ≥ 90% success, ≤ 4% collisions, ≥ 6 goals/min | 2 → 3 → 4 → 6 humans |
+   | World | ≥ 85% success, ≤ 4% collisions, ≥ 2.5 goals/min, ≤ 0.1% car-hit steps | 2 people + 2 cars → 3 + 4 → 4 + 6 → 6 + 8 |
+
+   In both modes, goals also get farther apart at each stage.
+
+Everything is checkpointed (`runs/<id>/gen_XXX/member_k.pt`, `state.json`, `history.jsonl`) and resumable.
+The checkpoints record the spec and environment settings they were trained with.
+
+**Photo-realistic digital humans (`blender/rocketbox.py`)**: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox)
+avatars are rigged, textured, scan-quality characters under the MIT license. Six are fetched by default;
+list more with `fetch_rocketbox.py --list` and add them with `--avatars`. They are animated with Rocketbox's own **motion capture**:
+- **Root and limbs:** the trained policy drives each human's root (position and heading). The limbs come from
+  mocap clips layered in Blender's NLA: `idle < walk_slow < walk_neutral < walk_fast`. The blend weights follow
+  the policy's speed (0.8 / 1.0 / 1.5 m/s clips).
+- **Feet stay planted:** all walk clips share one gait phase, which advances by *distance travelled ÷ stride length*.
+  Clips are made in-place and phase-aligned automatically from the foot oscillation. Walking backwards plays the cycle in reverse.
+- **Retargeting:** clip and avatar skeletons have different rest poses (arms-down vs T-pose). Each bone is retargeted
+  with `q_avatar = (L_avatar⁻¹ · L_clip) · q_clip`, and root height is scaled to the avatar's body.
+- **Materials:** rebuilt from the textures (colour, normal and specular maps, skin subsurface, alpha hair cards). Use Cycles for realism.
+
+`--humans mannequin` uses the simple procedural rig instead (`build_human.py`, `skeleton.py`, `gait.py`).
+`evaluate.py --bvh` writes that skeleton's motion as BVH, for retargeting onto other characters.
+
+**Cars in Blender (`blender/cars.py`)**: procedural sedans (painted body, glass cabin, lights, mirrors,
+spinning wheels), keyed from the rollout's car trajectories.
+
+## Training results
+<p align="center"><img src="docs/media/training.png" width="860" alt="Training curves for room and world modes"></p>
+
+Best population member per generation, on the fixed-seed evaluation (`scripts/plot_training.py`). Each step-up of
+"people" or "cars" is the curriculum moving to a harder stage, which is why goals/min drops at those points in room mode.
+The table shows the generation saved as `runs/<id>/best.pt` (the highest-scoring member over the whole run).
+
+| Mode (generation) | People | Cars | Success | Goals / min | Collision rate | Car-hit rate | Jaywalk rate |
+|---|---|---|---|---|---|---|---|
+| World (76 of 80) | 6 | 8 | 99.9% | 5.8 | 0.7% | 0.01% | 2.3% |
+| Room (38 of 40) | 6 | – | 95% | 9.3 | 4.3% | – | – |
+
+The world numbers were measured before the kitchen was added. On the world with the kitchen, the same checkpoint
+(6 people, 8 cars, 64 worlds) still reaches 99.6% of its goals at 5.6 goals/min, with 0.02% car hits and 1.9% jaywalking,
+but its collision rate rises from 0.8% to 2.7% in the same benchmark run. It never saw the doorway or the kitchen
+furniture in training. Resuming training on the new world (`train.py --resume runs/world`) should bring that back down.
+
+Goals per minute are lower in the world because the goals are much farther apart (routes of 10–25 m through doors, the
+gate and the crossing, against 2–5 m inside the room).
 
 ## Humanoid robots
 Humanoid robots can share the world with the digital humans, walk in it under physics, do the kitchen task with
@@ -448,22 +441,26 @@ generation to generation without a clear trend, so more generations of the same 
 The rollout records the robots' joint angles, which the renderer replays. Robots without a walker stay kinematic.
 
 ```bash
-.venv/bin/python evaluate.py --ckpt runs/world_robots/best.pt --agents 8 --robots 2 --robot-pool unitree_g1 unitree_h1 \
+.venv/bin/python evaluate.py --ckpt runs/world_robots_ft/best.pt --agents 8 --robots 2 --robot-pool unitree_g1 unitree_h1 \
     --physics --device cpu --out renders/phys.npz
 .venv/bin/python train_loco.py agibot_x1            # a walker for robots without one (CPU threads, hours)
 ```
 
-Example run: `runs/world_robots/best.pt` steering two Unitree H1s in MuJoCo among 6 people, 30 s (seed 2). No falls;
+Example run with the earlier checkpoint: `runs/world_robots/best.pt` steering two Unitree H1s in MuJoCo among 6 people, 30 s (seed 2). No falls;
 the walkers tracked the commanded speed to 0.06 m/s and turn rate to 0.13 rad/s; a robot touched a person in 3 of 600
-steps. That run is one sample; the kinematic benchmark above is the measured one.
+steps. The rollout behind the [world clips](#demos) (`runs/world_robots_ft/best.pt`, seed 7, 25 s) had an X1, an H1
+and both stand-ins: no falls, speed tracked to 0.09 m/s and turn rate to 0.46 rad/s, and a robot touched a person in
+3 of 500 steps. These runs are single samples; the kinematic benchmark above is the measured one.
 
 <p align="center">
-  <a href="docs/media/robots_world.mp4"><img src="docs/media/robots_world.gif" width="640" alt="A Unitree G1, an H1 and two grey stand-in robots walking through the garden among people"></a>
-  <br><sub>Four robots walking in MuJoCo among 6 people, steered by the mixed humans + robots policy
-  (<code>runs/world_robots/best.pt</code>): a Unitree G1 (followed) and an H1 on Unitree's own walking policies, and the
-  grey Figure 02 and Optimus stand-ins on their trained walkers (averaging 0.55 and 0.48 m/s here). No falls and no
-  contact with a person in 15 s; turn-rate tracking error 0.31 rad/s (0.59 before the turning reward). The renderer replays the recorded joint angles (Cycles, photo-asset world, goal markers hidden).
-  <a href="docs/media/robots_world.mp4">MP4</a></sub>
+  <a href="docs/media/robots_world.mp4"><img src="docs/media/robots_world.gif" width="640" alt="Follow camera on a Unitree G1 walking through the back garden past two people"></a>
+  <br><sub>Four robots walking in MuJoCo among 6 people, steered by the fine-tuned humans + robots policy
+  (<code>runs/world_robots_ft/best.pt</code>, seed 15). The camera follows the Unitree G1, on Unitree's own walking
+  policy, through the back garden past two people; the H1 and the Figure 02 and Optimus stand-ins are elsewhere on the
+  lot (the stand-ins averaged 0.49 and 0.50 m/s, the H1 mostly stood). No fall in the 12 s shown; the Optimus stand-in
+  fell at 14.5 s of the 15 s rollout. A robot touched a person in 3 of 300 steps; turn-rate tracking error 0.33 rad/s.
+  The renderer replays the recorded joint angles (Cycles, photo-asset world, goal markers hidden).
+  <a href="docs/media/robots_world.mp4">MP4</a> · the other robots appear in the <a href="#demos">world clips</a>.</sub>
 </p>
 
 ### Robot egocentric data
@@ -507,50 +504,152 @@ tools/blender/blender -b -P scripts/export_usd.py -- --scene world --out export/
   with `UsdPhysics` collision and a physics scene. Isaac imports the robots themselves from their URDF/MJCF; the
   paths are in `robots.json` next to the stage.
 
-## The world (`configs/world.json`)
-The world wraps the room in its surroundings. Coordinates continue from the room's: the origin
-is the living room's inside south-west corner, the street is to the south (−y), and the garden is to the north (+y).
-
+## Egocentric kitchen data for VLA training
 <p align="center">
-  <img src="docs/media/world_kitchen.jpg" width="640" alt="The house from the east with its roof off: people in the kitchen in front, and the open door into the living room">
-  <br><sub>The house with its roof off, seen from the east, during a rollout. The kitchen is in front, and the open
-  door in its west wall leads into the living room.</sub>
+  <img src="docs/media/ego_views.jpg" width="860" alt="Seven synchronized camera views of a woman chopping an apple: head, chest, both wrists and three scene cameras">
+  <br><sub>Two episodes rendered in the house (`--scene house`), three moments each, all seven cameras. Every frame comes with both hands' 6-DoF poses, the grip
+  state and every camera's intrinsics and pose. <a href="docs/media/ego_views.gif">Animated version</a> ·
+  all seven views as video in the <a href="docs/media/demo.mp4">project demo</a> (from 1:40)</sub>
 </p>
 
-- **House**: the room's walls become solid colliders. The **front door** (south) and the **patio door**
-  (north) are the only ways through, and both are drawn swung open, with their leaves as colliders.
-  Outside, the house has siding, a gable roof, and a porch canopy with a light.
-- **Kitchen** (`configs/kitchen.json`, the same one the egocentric data uses): built onto the east side of the
-  house, with its own lower roof. An **open door** in the shared wall joins it to the living room. The fridge,
-  the stove, the chopping counter and the island are goals, so people walk between the two rooms.
-- **Back garden**: patio with table and umbrella, barbecue, vegetable and flower beds, two trees, a bench
-  and a shed, all fenced. A **garden gate** with an arbour on the west side leads round to the front.
-  The kitchen fills the east side of the house, and the bins stand in front of it.
-- **Front**: path, porch step, shrubs, mailbox, a tree, and the sidewalk with street lamps.
-- **Street**: two 3.5 m lanes with centre and edge markings, a zebra crossing in front of the house with
-  tactile paving, and the far sidewalk with a **bus stop**. Neighbouring houses and street trees form the backdrop.
-- **Cars** (`worldsim/traffic.py`):
-  - They drive both lanes at 6–12 m/s, looping round off-screen. They follow each other using the
-    Intelligent Driver Model and brake for people in or next to their lane ahead.
-  - Braking is capped at 8 m/s², and a quarter of drivers are *distracted*: they only notice people
-    within 7 m. Stepping out in front of a car is genuinely dangerous.
-- **Goals**: 29 named places across the house, kitchen, garden, yard and street (sofa, bookshelf, fridge, back door, patio table,
-  garden bench, shed, bins, mailbox, bus stop, ...), or random reachable spots off the road.
+A woman chops an apple on a cutting board in a procedurally built kitchen, and a body-worn camera rig films it:
 
-**What the humans get in the world:**
-- **Routes** (`worldsim/nav.py`):
-  - **Route distances:** the world is divided into 0.25 m cells. The shortest walkable path between every
-    pair of cells is computed on the GPU at start-up (wavefront relaxation, ~3 s, ~130 MB).
-  - **Crossing preference:** road cells outside the crossing count as 4× longer, so routes use the zebra
-    crossing unless the detour is long.
-  - **Reward:** progress is measured along the *route*. Going from the sofa to the bus stop (23 m by route,
-    17 m in a straight line) starts by walking away from it, towards the front door.
-  - **Observation:** each human sees a waypoint about 1 m ahead on the route.
-- **Traffic awareness**: cars appear in the lidar, and the 2 nearest cars' relative position and velocity
-  are part of the observation, along with flags for being indoors, on the road, or on the crossing.
-- **Penalties**:
-  - Being hit by a car costs −10 per step in the reward and −300 × car-hit rate in the PBT fitness.
-  - Walking on the road outside the crossing (jaywalking) costs −0.05 per step.
+- **Scene** (`configs/kitchen.json`, `blender/build_kitchen.py`): counters along two walls with a sink under the
+  window, a stove and hood, a fridge, wall cabinets, an island with stools, and small props. It uses the same schema
+  as `room.json`. The west wall has an open door to the living room. In [the world](#the-world-configsworldjson) the kitchen is built onto
+  the house, and `--scene house` renders the episodes there, with the living room visible through the doorway.
+- **The cook** (`blender/chop.py`):
+  - A Rocketbox woman, with her body from the `f_work_table` mocap clip. Rocketbox has no cutting mocap, so her arms are procedural.
+  - An analytic two-bone IK, solved on top of the mocap, moves each wrist to a target and orients the hand. It is
+    solved from joint positions, because the imported bones' tails aren't the next joint, and it blends in from the mocap pose.
+  - The right-hand target is the knife's grip frame. She reaches for the knife lying on the board, grips it, turns it
+    upright, and chops. Each stroke lifts and drops the blade, then steps sideways by one slice width.
+  - Her left hand holds the apple in a claw grip and steps back after each cut.
+  - The apple is pre-split with `bmesh` into pieces with flesh-coloured cut faces. Each piece tips over when its cut lands.
+  - The head turns toward the work (knife, then the cut line) with small saccades. Wrists never dip into the worktop.
+- **Cameras** (`blender/ego_rig.py`):
+
+  | View | Mount | FOV |
+  |---|---|---|
+  | `head` | glasses, between the eyebrows, pitched down 30° | 110° (`--fisheye` = equisolid fisheye, Cycles) |
+  | `chest` | GoPro-style chest mount | 120° |
+  | `left_wrist`, `right_wrist` | watch position on the back of each wrist, looking along the hand (like a robot's wrist camera) | 100° |
+  | `scene_front`, `scene_left`, `scene_right` | fixed, looking at the board | 60–70° |
+
+  The bone axes from the FBX import are arbitrary, so the head and chest frames are calibrated in the rest pose
+  (facing = the head→nose direction), and the wrist frames come from the elbow→wrist direction. Each body mount also
+  gets a small random offset per episode (about 6 mm and 2°).
+- **Randomised per episode** (`blender/gen_ego_episodes.py`):
+  - One of three women, plus the mocap window.
+  - The apple: colour (red, green, yellow or pink), size and shape.
+  - The task: number of cuts (3–6) and chopping speed (1.1–1.8 Hz).
+  - The setting: where she stands along the counter, board placement, the materials (cabinets, worktop, backsplash,
+    floor and walls), sun and ceiling-light intensity and colour, and 0–3 distractor apples in the fruit bowl.
+  - The instruction, from templates ("slice the green apple on the cutting board", "cut the red apple into 5 pieces", ...).
+- **States and actions** (`worldsim/ego.py`), in the same layout as LIBERO, so LIBERO-pretrained policies line up:
+  - `state` [8]: wrist position, wrist axis-angle, finger widths.
+  - `action` [7]: Δposition, Δaxis-angle, gripper ±1.
+  - By default the poses are in the **head-camera frame at time t** (`--ref world` for the world frame). Expressing the
+    t→t+1 deltas in the frame at t means head motion isn't counted as hand motion.
+  - Both-hands variants: `state.both_hands` [20] and `action.both_hands` [14].
+
+```bash
+tools/blender/blender -b -P blender/build_kitchen.py                         # assets/kitchen.blend
+scripts/gen_ego_data.sh 200 2           # 200 episodes on 2 parallel jobs, then both exports (resumable)
+# or step by step:
+tools/blender/blender -b -P blender/gen_ego_episodes.py -- --out data/ego_raw --episodes 10 --start 0 --seed 0
+tools/blender/blender -b -P blender/gen_ego_episodes.py -- --scene house --out data/ego_house --episodes 10  # in the whole house
+SCENE=house RAW=data/ego_house scripts/gen_ego_data.sh 200 1    # the same, batched
+.venv/bin/python scripts/ego_to_lerobot.py --raw data/ego_raw --out data/ego_lerobot        # LeRobot v2.0, all views
+.venv/bin/python scripts/ego_to_vlaqwen.py --raw data/ego_raw --out data/ego_vlaqwen --views head right_wrist
+.venv/bin/python scripts/ego_preview.py --raw data/ego_raw --episodes 0 1 --sheet preview.jpg --gif preview.gif
+```
+
+**Outputs:**
+- **Raw episodes** (`data/ego_raw/episode_NNNNNN/`): one PNG folder per camera, plus `episode.json`. The JSON holds
+  the instruction, the per-frame hand, knife and camera poses (OpenCV cam-to-world), the grip, the phase label, and the
+  intrinsics.
+- **LeRobot v2.0** (`data/ego_lerobot`): parquet files, one h264 mp4 per camera per episode, per-frame extrinsics,
+  phase and cut count, and `meta/{info,episodes,tasks,stats,cameras}`.
+- **vla-qwen format** (`data/ego_vlaqwen`): `images.u8` [N, 2, 224, 224, 3], `arrays.npz` and `meta.json`, the same
+  files vla-qwen's `prepare_data.py` writes for LIBERO. vla-qwen's `LiberoDataset` loads it unchanged with
+  `train.py --data`. Any two views can be chosen with `--views`.
+
+Options for `gen_ego_episodes.py`:
+- `--scene kitchen|house`: the standalone kitchen (`assets/kitchen.blend`), or the kitchen inside the whole house
+  (`assets/world.blend`). For `house`, the house is moved so the kitchen's corner is the origin, so poses and
+  actions are in the same frame in both scenes.
+- `--res 256` (square), `--fps 10`, `--engine eevee|cycles`, `--device gpu|cpu` (Cycles), `--samples 8`, `--fisheye` (Cycles).
+- `--views ...` renders a subset of the cameras.
+- `--no-render` writes the poses only, and `--keep-blend` saves the animated scene.
+
+Each episode records the maximum wrist-to-target error of its IK; over a 20-episode batch it was 1.6–4.4 cm (median 3.0 cm).
+
+## Photo-realism and sim-to-real
+The point of simulated data is to train models that work on real cameras, so the scenes and the cameras that film
+them are made as close to real ones as we can, and the remaining gap is measured.
+
+<p align="center">
+  <img src="docs/media/photoreal_world.jpg" width="860" alt="Before and after: the procedural world vs photo-scanned materials, real trees, grass and street furniture under an HDRI sky">
+  <br><sub>The same world, cameras and Cycles settings, before and after: procedural (left) vs photo-scanned
+  materials, real models and an HDRI sky (right). Colliders, routes and checkpoints are unchanged.</sub>
+</p>
+<p align="center">
+  <img src="docs/media/photoreal_ego.jpg" width="860" alt="One egocentric episode three ways: procedural, photo-real render, and photo-real with the simulated camera sensor">
+  <br><sub>One egocentric episode (same seed, identical hand motion) three ways: the procedural kitchen, the
+  photo-real render (Cycles, randomised textures, HDRI and clutter), and the same frames through the simulated
+  camera (lens distortion, vignetting, exposure and white balance, noise, compression).</sub>
+</p>
+
+**Photo-scanned assets** (`configs/assets.json`, all CC0 from [Poly Haven](https://polyhaven.com)):
+`python3 scripts/fetch_assets.py` downloads about 1.8 GB into `assets/polyhaven/` (not in git). With the assets
+present, the three builders use them and write to `assets/photoreal/`. The procedural scenes in `assets/` stay as
+the offline fallback (`--realism procedural`).
+- **Materials** (`blender/pbr.py`): scanned colour, roughness, normal and AO maps for walls, ceilings, wood and
+  tiled floors, cabinets, worktops, the backsplash, fabrics, rugs, lawn, soil, asphalt, pavements, pavers, siding,
+  brick, roof tiles and fences.
+  - Projection: they are box-projected in world space at the scan's real-world size, so they need no UVs and keep
+    true scale.
+  - Colour: each material is matched to the spec colour (its *albedo*). The photo keeps its detail, but its average
+    colour is the one in `room.json` / `kitchen.json` / `world.json`, or the one the egocentric generator draws.
+- **Models** (`blender/models.py`): real furniture and plants are fitted *inside* each JSON box, so the colliders,
+  routes and checkpoints don't change.
+  - Indoors: sofa, coffee and dining tables, chairs, bookshelf, potted plants, bar stools, kettle, fruit bowl, herb pot.
+  - Outdoors: trees, shrubs, the bench, the patio table, street lamps, bins and the AC unit.
+  - Scattered with geometry nodes: about 9,000 grass clumps on the lawn, and flowers and vegetables in the beds.
+  - Clutter: 3–8 everyday objects (vases, pots, books, a clock, bananas, ...) on the free worktops.
+- **Light**: an HDRI sky (sunny or overcast gardens) lights the scene through the windows, sun included. Cycles
+  path-traces it; EEVEE extracts the sun from it for shadows.
+- **Rendering** (`gen_ego_episodes.py --engine cycles`, the default in `gen_ego_data.sh`): adaptive sampling,
+  denoising, indirect clamping, and 0.5-shutter motion blur as a real exposure has. A 78-frame, 7-view episode at
+  256 px and 32 samples took 25 min on a shared RTX A2000 (EEVEE: a few minutes), so EEVEE (`ENGINE=eevee`) remains
+  the fast option and still gets the photo assets.
+
+**Domain randomisation** (per episode, recorded under `domain` in `episode.json`):
+- the texture variant of the cabinets, worktop, backsplash, floor and walls, on top of the colour palette;
+- the HDRI sky, its rotation and strength;
+- the clutter: which objects, how many, and where.
+
+It uses its own random stream, so a given seed still produces exactly the same hand motion as the procedural pipeline.
+
+**Simulated cameras** (`worldsim/sensor.py`, applied by both exporters; `--sensor none` gives the clean renders):
+- Each episode is filmed by its own simulated device per view (head glasses, chest, wrist and scene cameras each
+  have a profile). The device adds:
+  - lens distortion (OpenCV Brown–Conrady), vignetting;
+  - exposure and white-balance error;
+  - shot and read noise in linear light, lateral chromatic aberration;
+  - JPEG compression (LeRobot videos are H.264 as well).
+- Geometry stays exact: the exported intrinsics are the distorted camera's (K plus `dist` k1, k2, p1, p2, k3), stored
+  per episode in `meta/episodes.jsonl` (LeRobot) or `meta.json` `sensors` (vla-qwen). A test checks that a point
+  lands where `cv2.projectPoints` would put it.
+
+**Measuring the gap** (`scripts/sim2real_metric.py`): KID and FID on Inception-v3 features between rendered frames and
+a folder of real frames. Use, for example, a few thousand frames sampled from EPIC-KITCHENS or Ego4D, downloaded
+under their licences. Run it on the procedural and the photo-real datasets to see how much closer each step gets:
+```bash
+.venv/bin/python scripts/sim2real_metric.py --real data/real/epic_frames --views head \
+    --sim procedural=data/ego_raw photoreal=data/ego_photo --sensor realistic --out gap.json
+```
 
 ## Make it *your* place
 Everything comes from the JSON files. The physics the agents learn in and the Blender visuals
@@ -589,82 +688,6 @@ After editing, run `build_world.py` and/or `build_room.py`, which check that eve
 For photorealism indoors, pass a phone LiDAR scan of the real room via `render_rollout.py --room-scan scan.glb`
 (Polycam, Scaniverse, etc., exported as `.glb` or `.obj` and aligned to the same origin). The scan replaces
 the procedural visuals while the measured `room.json` stays the physics.
-
-## Training results
-<p align="center"><img src="docs/media/training.png" width="860" alt="Training curves for room and world modes"></p>
-
-Best population member per generation, on the fixed-seed evaluation (`scripts/plot_training.py`). Each step-up of
-"people" or "cars" is the curriculum moving to a harder stage, which is why goals/min drops at those points in room mode.
-The table shows the generation saved as `runs/<id>/best.pt` (the highest-scoring member over the whole run).
-
-| Mode (generation) | People | Cars | Success | Goals / min | Collision rate | Car-hit rate | Jaywalk rate |
-|---|---|---|---|---|---|---|---|
-| World (76 of 80) | 6 | 8 | 99.9% | 5.8 | 0.7% | 0.01% | 2.3% |
-| Room (38 of 40) | 6 | – | 95% | 9.3 | 4.3% | – | – |
-
-The world numbers were measured before the kitchen was added. On the world with the kitchen, the same checkpoint
-(6 people, 8 cars, 64 worlds) still reaches 99.6% of its goals at 5.6 goals/min, with 0.02% car hits and 1.9% jaywalking,
-but its collision rate rises from 0.8% to 2.7% in the same benchmark run. It never saw the doorway or the kitchen
-furniture in training. Resuming training on the new world (`train.py --resume runs/world`) should bring that back down.
-
-Goals per minute are lower in the world because the goals are much farther apart (routes of 10–25 m through doors, the
-gate and the crossing, against 2–5 m inside the room).
-
-## How it works
-**Environment (`worldsim/env.py`)**: B worlds × N humans are simulated together as tensors on the GPU.
-- **Bodies:** each human is a 0.25 m disc with unicycle dynamics (acceleration and turn-rate control, max 1.5 m/s).
-- **Collisions:** contacts with rotated boxes (walls, furniture, fences, garden objects), other humans
-  and cars are resolved every step. Cars are tested over their swept path, so a fast car can't pass through anyone.
-- **Observations**:
-  - Room: 43 numbers (16-ray 360° lidar, the goal in the body frame, own velocity, pose, and the 3 nearest humans).
-  - World: 59 numbers, adding the route waypoint and distance, the indoor/road/crossing flags, and the 2 nearest cars.
-- **Reward:** pays for progress and arrivals, and penalises bumps, personal-space intrusion (< 0.8 m),
-  jerky control, and in the world, car hits and jaywalking.
-
-**Policy and learning (`policy.py`, `ppo.py`)**:
-- **Policy:** an actor-critic MLP with observation normalisation built in.
-- **PPO:** with GAE; every human a member controls shares its policy.
-- **Self-play:** in half of the worlds, the other humans are a *frozen opponent* (`selfplay.py`),
-  drawn from the elite archive or the current population.
-
-**Recursive self-improvement (`train.py`, `pbt.py`, `distill.py`)**: each generation:
-1. Each of the 8 members trains with PPO (4 per GPU, one worker process per GPU).
-2. Each member is scored on a fixed-seed benchmark:
-   `score = goals/min × success − 80 × collision rate − 300 × car-hit rate`.
-3. Exploit/explore: the bottom 25% copy the top 25%'s weights and mutate lr, entropy, clip,
-   γ and λ. Sometimes the network width changes too, and the parent is then distilled into the new size.
-4. The best policies enter an elite archive, where they become self-play opponents and teachers.
-5. Every 5 generations, the worst member is reborn as a student distilled from the top-3
-   elites (DAgger-style), and then keeps improving with RL.
-6. Curriculum: once the best member clears the threshold, the next stage starts.
-
-   | Mode | Threshold | Stages |
-   |---|---|---|
-   | Room | ≥ 90% success, ≤ 4% collisions, ≥ 6 goals/min | 2 → 3 → 4 → 6 humans |
-   | World | ≥ 85% success, ≤ 4% collisions, ≥ 2.5 goals/min, ≤ 0.1% car-hit steps | 2 people + 2 cars → 3 + 4 → 4 + 6 → 6 + 8 |
-
-   In both modes, goals also get farther apart at each stage.
-
-Everything is checkpointed (`runs/<id>/gen_XXX/member_k.pt`, `state.json`, `history.jsonl`) and resumable.
-The checkpoints record the spec and environment settings they were trained with.
-
-**Photo-realistic digital humans (`blender/rocketbox.py`)**: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox)
-avatars are rigged, textured, scan-quality characters under the MIT license. Six are fetched by default;
-list more with `fetch_rocketbox.py --list` and add them with `--avatars`. They are animated with Rocketbox's own **motion capture**:
-- **Root and limbs:** the trained policy drives each human's root (position and heading). The limbs come from
-  mocap clips layered in Blender's NLA: `idle < walk_slow < walk_neutral < walk_fast`. The blend weights follow
-  the policy's speed (0.8 / 1.0 / 1.5 m/s clips).
-- **Feet stay planted:** all walk clips share one gait phase, which advances by *distance travelled ÷ stride length*.
-  Clips are made in-place and phase-aligned automatically from the foot oscillation. Walking backwards plays the cycle in reverse.
-- **Retargeting:** clip and avatar skeletons have different rest poses (arms-down vs T-pose). Each bone is retargeted
-  with `q_avatar = (L_avatar⁻¹ · L_clip) · q_clip`, and root height is scaled to the avatar's body.
-- **Materials:** rebuilt from the textures (colour, normal and specular maps, skin subsurface, alpha hair cards). Use Cycles for realism.
-
-`--humans mannequin` uses the simple procedural rig instead (`build_human.py`, `skeleton.py`, `gait.py`).
-`evaluate.py --bvh` writes that skeleton's motion as BVH, for retargeting onto other characters.
-
-**Cars in Blender (`blender/cars.py`)**: procedural sedans (painted body, glass cabin, lights, mirrors,
-spinning wheels), keyed from the rollout's car trajectories.
 
 ## Layout
 ```
