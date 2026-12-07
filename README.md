@@ -60,9 +60,9 @@ the self-improvement loop, the training results, two multi-view egocentric chopp
 | [**Aerial view**](docs/media/world_aerial.mp4) | [**Room mode** (Cycles)](docs/media/room_corner.mp4) |
 | <img src="docs/media/world_aerial.gif" width="400" alt="Aerial view of the whole lot and street with traffic, people and robots"> | <img src="docs/media/room.gif" width="400" alt="Three Rocketbox avatars walking between furniture in the living room"> |
 | The whole lot: the house and its kitchen, fenced garden, front yard, sidewalks, two-lane street and bus stop. | The original living-room task (people only) with photo-realistic Microsoft Rocketbox avatars, path-traced in Cycles. |
-| [**A robot up close**](docs/media/robots_world.mp4) | [**A robot chops the apple**](docs/media/robots_kitchen.mp4) |
-| <img src="docs/media/robots_world.gif" width="400" alt="Follow camera on a Unitree G1 walking under MuJoCo physics through the back garden, past two people"> | <img src="docs/media/robots_kitchen.gif" width="400" alt="Unitree G1 chopping an apple, head camera and scene camera"> |
-| A follow camera on a Unitree G1 walking in MuJoCo on Unitree's own walking policy, steered through the garden past two people. See [Humanoid robots](#humanoid-robots). | The kitchen task done by a Unitree G1, from its head camera and a scene camera; arms by MuJoCo IK. |
+| [**Robots up close**](docs/media/robots_world.mp4) | [**A robot chops the apple**](docs/media/robots_kitchen.mp4) |
+| <img src="docs/media/robots_world.gif" width="400" alt="Follow camera on a white humanoid robot walking up the front path past a black Unitree H1 and into the living room, where two more robots and three people are"> | <img src="docs/media/robots_kitchen.gif" width="400" alt="Unitree G1 chopping an apple, head camera and scene camera"> |
+| A follow camera on the Optimus stand-in, walking in MuJoCo: up the front path past a Unitree H1 and into the living room, to the AgiBot X1, the Figure 02 stand-in and three people. See [Humanoid robots](#humanoid-robots). | The kitchen task done by a Unitree G1, from its head camera and a scene camera; arms by MuJoCo IK. |
 
 <p align="center">
   <img src="docs/media/world_top.jpg" width="760" alt="Top-down orthographic map of the world">
@@ -453,14 +453,14 @@ and both stand-ins: no falls, speed tracked to 0.09 m/s and turn rate to 0.46 ra
 3 of 500 steps. These runs are single samples; the kinematic benchmark above is the measured one.
 
 <p align="center">
-  <a href="docs/media/robots_world.mp4"><img src="docs/media/robots_world.gif" width="640" alt="Follow camera on a Unitree G1 walking through the back garden past two people"></a>
+  <a href="docs/media/robots_world.mp4"><img src="docs/media/robots_world.gif" width="640" alt="Follow camera on the Optimus stand-in entering the living room, where an AgiBot X1, the Figure 02 stand-in and three people are"></a>
   <br><sub>Four robots walking in MuJoCo among 6 people, steered by the fine-tuned humans + robots policy
-  (<code>runs/world_robots_ft/best.pt</code>, seed 15). The camera follows the Unitree G1, on Unitree's own walking
-  policy, through the back garden past two people; the H1 and the Figure 02 and Optimus stand-ins are elsewhere on the
-  lot (the stand-ins averaged 0.49 and 0.50 m/s, the H1 mostly stood). No fall in the 12 s shown; the Optimus stand-in
-  fell at 14.5 s of the 15 s rollout. A robot touched a person in 3 of 300 steps; turn-rate tracking error 0.33 rad/s.
-  The renderer replays the recorded joint angles (Cycles, photo-asset world, goal markers hidden).
-  <a href="docs/media/robots_world.mp4">MP4</a> · the other robots appear in the <a href="#demos">world clips</a>.</sub>
+  (<code>runs/world_robots_ft/best.pt</code>): the last 12 s of the seed-7 rollout behind the <a href="#demos">world clips</a>.
+  The camera follows the Optimus stand-in from the sidewalk up the front path, past a Unitree H1 (black, on Unitree's own
+  walking policy) and through the front door into the living room, where the AgiBot X1 and the Figure 02 stand-in are
+  with three people (roof hidden). The stand-ins and X1 walk on the walkers trained here. No falls in the 25 s rollout;
+  a robot touched a person in 3 of 500 steps. The renderer replays the recorded joint angles (Cycles, photo-asset
+  world, goal markers hidden). <a href="docs/media/robots_world.mp4">MP4</a></sub>
 </p>
 
 ### Robot egocentric data

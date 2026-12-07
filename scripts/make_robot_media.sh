@@ -8,7 +8,7 @@
 # Resumable: steps whose outputs exist are skipped (delete docs/media/robots_* or renders/robots to redo them).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-WORLD_CKPT=${1:-runs/world/best.pt}
+WORLD_CKPT=${1:-runs/world_robots_ft/best.pt}
 PY=.venv/bin/python
 BL=tools/blender/blender
 FF=$($PY -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())")
@@ -27,28 +27,30 @@ mp4() { "$FF" -v error -y -i "$1" -c:v libx264 -crf 23 -preset slow -pix_fmt yuv
 [ -f $TMP/lineup.png ] || $BL -b -P blender/robot_lineup.py -- $TMP/lineup.png --device $DEVICE --samples 64
 "$FF" -v error -y -i $TMP/lineup.png -q:v 3 $OUT/robots_lineup.jpg
 
-# --- world: 4 different robots walking in MuJoCo (each with its walker, if trained), among 6 people ----------
-# robots are drawn with replacement, so try seeds until the G1 and three other bodies are all in the rollout
+# --- world: follow one robot through a stretch of a rollout where several robots are in view -----------------
+# Seed 7 of runs/world_robots_ft (6 people, an X1, an H1 and both stand-ins, all walking in MuJoCo; the rollout of
+# scripts/make_demo_media.sh): from step 260 the Optimus stand-in walks up the front path past the H1 and into
+# the living room, where the X1 and the Figure 02 stand-in are. Another checkpoint needs its own seed and window.
+WORLD_SEED=${WORLD_SEED:-7}
+WORLD_FROM=${WORLD_FROM:-260}
+FOLLOW_BODY=${FOLLOW_BODY:-optimus_approx}
 if [ ! -f $TMP/world.npz ]; then
-  for SEED in $(seq ${WORLD_SEED:-5} $(( ${WORLD_SEED:-5} + 30 ))); do
-    $PY evaluate.py --ckpt "$WORLD_CKPT" --agents 10 --robots 4 \
-      --robot-pool unitree_g1 unitree_h1 agibot_x1 figure02_approx optimus_approx \
-      --physics --device cpu --steps 300 --seed $SEED --worlds 4 --bench-steps 50 --out $TMP/world_try.npz
-    if $PY -c "
-import numpy as np, sys; b = [str(x) for x in np.load('$TMP/world_try.npz', allow_pickle=True)['body']]
-r = [x for x in b if x != 'human']; sys.exit(0 if 'unitree_g1' in r and len(set(r)) == len(r) else 1)"; then
-      mv $TMP/world_try.npz $TMP/world.npz; echo "[media] world seed $SEED"; break
-    fi
-  done
+  $PY evaluate.py --ckpt "$WORLD_CKPT" --spec configs/world.json --agents 10 --robots 4 \
+    --robot-pool unitree_g1 unitree_h1 agibot_x1 figure02_approx optimus_approx \
+    --physics --device cpu --steps 500 --seed $WORLD_SEED --worlds 4 --bench-steps 50 --out $TMP/world_full.npz
+  $PY -c "
+import numpy as np
+d = dict(np.load('$TMP/world_full.npz', allow_pickle=True)); T = d['pos'].shape[0]
+np.savez_compressed('$TMP/world.npz', **{k: v[$WORLD_FROM:] if getattr(v, 'ndim', 0) and v.shape[0] == T else v for k, v in d.items()})"
 fi
 FOLLOW=$($PY -c "
 import numpy as np; d = np.load('$TMP/world.npz', allow_pickle=True); b = list(d['body'])
-print(next((i for i, x in enumerate(b) if x == 'unitree_g1'), len(b) - 1))")
+print(next((i for i, x in enumerate(b) if x == '$FOLLOW_BODY'), len(b) - 1))")
 [ -f $OUT/robots_world.mp4 ] || $BL -b -P blender/render_rollout.py -- --rollout $TMP/world.npz --camera follow --follow $FOLLOW --engine cycles \
   --device $DEVICE --samples 16 --res 960x540 --frames 240 --realism $WORLD_REALISM --no-goals --out $TMP/world.mp4
 [ -f $OUT/robots_world.mp4 ] || mp4 $TMP/world.mp4 $OUT/robots_world.mp4
-gif $TMP/world.mp4 $OUT/robots_world.gif 0.5 7 480 8 128 5  # photo grass + moving camera: keep it ~6 MB
-"$FF" -v error -y -ss 6 -i $TMP/world.mp4 -frames:v 1 -q:v 3 $OUT/robots_world.jpg
+gif $TMP/world.mp4 $OUT/robots_world.gif 3.5 8.5 480 8 128 5  # moving camera over photo grass: keep it ~6 MB
+"$FF" -v error -y -ss 10 -i $TMP/world.mp4 -frames:v 1 -q:v 3 $OUT/robots_world.jpg
 
 # --- kitchen: the same episode (seed 3) done by a person, a Unitree G1 and the Figure 02 stand-in --------
 for B in unitree_g1 figure02_approx human; do
