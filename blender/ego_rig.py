@@ -166,3 +166,45 @@ def cam_to_world_cv(m):
     """Blender camera matrix -> 4x4 camera-to-world in the OpenCV convention (x right, y down, z forward)."""
     flip = Matrix(((1, 0, 0, 0), (0, -1, 0, 0), (0, 0, -1, 0), (0, 0, 0, 1)))
     return [list(r) for r in (m @ flip)]
+
+
+class RobotRig(Rig):
+    """The robot's own cameras (configs/robots.json `cameras`: body, pos in the body frame, pitch, hfov) plus the
+    fixed scene cameras. A body frame has x forward, y left, z up (MJCF convention)."""
+
+    def __init__(self, robot, mounts, work, col, res=256, rng=None, jitter=True):
+        self.robot, self.mounts, self.work, self.res = robot, {m["name"]: m for m in mounts}, work, res
+        self.views = list(self.mounts) + list(FIXED_MOUNTS)
+        self.cams, self.jit = {}, {}
+        rng = rng or np.random.default_rng(0)
+        for name in self.views:
+            fov = self.mounts[name]["hfov"] if name in self.mounts else FIXED_MOUNTS[name]["fov"]
+            cam = bpy.data.cameras.new(f"ego_{name}")
+            cam.sensor_fit = "HORIZONTAL"
+            cam.sensor_width = 36.0
+            cam.angle = math.radians(fov)
+            cam.clip_start, cam.clip_end = 0.01, 30.0
+            obj = C.link(bpy.data.objects.new(f"ego_{name}", cam), col)
+            obj.rotation_mode = "QUATERNION"
+            self.cams[name] = obj
+            s = 1.0 if jitter else 0.0
+            self.jit[name] = dict(dp=tuple(rng.normal(0, 0.004 * s, 3)), dr=tuple(rng.normal(0, 1.0 * s, 3)))
+
+    def matrices(self):
+        out = {}
+        W = self.work.matrix_world
+        for name in self.views:
+            if name in self.mounts:
+                mt = self.mounts[name]
+                F = self.robot["frames"][mt["body"]].matrix_world
+                R = F.to_3x3().normalized()
+                fwd, left, up = R.col[0], R.col[1], R.col[2]
+                x, y, z = mt["pos"]
+                out[name] = mount_matrix(F.translation, -left, fwd, up, (-y, x, z), -mt["pitch"], mt.get("yaw", 0.0),
+                                         self.jit[name])
+            else:
+                m = FIXED_MOUNTS[name]
+                j = self.jit[name]
+                out[name] = look_matrix(W @ (Vector(m["pos"]) + Vector(j["dp"]) * 3), W @ (Vector(m["at"]) + Vector(j["dp"])))
+        return out
+

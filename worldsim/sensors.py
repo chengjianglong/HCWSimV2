@@ -18,7 +18,8 @@ def ray_dirs(yaw, n_rays):
 def lidar(pos, yaw, layout, radius, n_rays=16, max_range=5.0, active=None, cars=None):
     """Distances [B, N, R] normalised to [0, 1] (1 = nothing within max_range).
 
-    pos [B, N, 2], yaw [B, N]; active [B, N] bool marks which slots hold a human;
+    pos [B, N, 2], yaw [B, N]; radius: float or per-agent [B, N] (the disc each agent shows to the others);
+    active [B, N] bool marks which slots hold a human;
     cars = optional (centres [B, C, 2], half sizes [B, C, 2]) axis-aligned moving boxes.
     """
     B, N, _ = pos.shape
@@ -61,7 +62,8 @@ def lidar(pos, yaw, layout, radius, n_rays=16, max_range=5.0, active=None, cars=
     if N > 1:
         rel = pos.unsqueeze(1) - pos.unsqueeze(2)     # [B, i, j, 2] = p_j - p_i
         b = torch.einsum("bnrk,bnmk->bnrm", d, rel)   # projection onto ray
-        c2 = (rel * rel).sum(-1).unsqueeze(2) - radius ** 2  # |o + t d - p_j|^2 = r^2
+        r2 = radius ** 2 if not torch.is_tensor(radius) else (radius ** 2).view(B, 1, 1, N)
+        c2 = (rel * rel).sum(-1).unsqueeze(2) - r2           # |o + t d - p_j|^2 = r_j^2
         disc = b * b - c2
         th = b - disc.clamp(min=0).sqrt()
         ok = (disc > 0) & (th > 0)
@@ -74,12 +76,13 @@ def lidar(pos, yaw, layout, radius, n_rays=16, max_range=5.0, active=None, cars=
     return (t.clamp(max=max_range) / max_range)
 
 
-def neighbours(pos, vel, yaw, k=3, sense_range=4.0, active=None):
-    """Nearest-k other humans in the body frame -> [B, N, k, 5] (dx, dy, dvx, dvy, present)."""
+def neighbours(pos, vel, yaw, k=3, sense_range=4.0, active=None, return_idx=False):
+    """Nearest-k other agents in the body frame -> [B, N, k, 5] (dx, dy, dvx, dvy, present).
+    return_idx: also return their indices [B, N, k'] and presence [B, N, k', 1] (k' = min(k, N-1); None if N = 1)."""
     B, N, _ = pos.shape
     out = torch.zeros(B, N, k, 5, device=pos.device, dtype=pos.dtype)
     if N == 1:
-        return out
+        return (out, None, None) if return_idx else out
     rel = pos.unsqueeze(1) - pos.unsqueeze(2)         # [B, i, j, 2]
     rv = vel.unsqueeze(1) - vel.unsqueeze(2)
     dist = rel.norm(dim=-1)
@@ -96,7 +99,7 @@ def neighbours(pos, vel, yaw, k=3, sense_range=4.0, active=None):
     vb = torch.stack([c * v[..., 0] + s * v[..., 1], -s * v[..., 0] + c * v[..., 1]], -1)
     present = (dsort < INF / 2).to(pos.dtype).unsqueeze(-1)
     out[:, :, :kk] = torch.cat([rb / sense_range, vb / 2.0, present], -1) * present
-    return out
+    return (out, idx, present) if return_idx else out
 
 
 def car_features(pos, vel, yaw, cc, ch, cv, k=2, sense_range=25.0):

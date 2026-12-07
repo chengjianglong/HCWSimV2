@@ -1,0 +1,63 @@
+# Fine-tune of runs/world_robots/best.pt after the robots' speed and turn limits in configs/robots.json were set to
+# what their MuJoCo walkers actually reach (train_loco.py --reward turn / turn_soft). Final stage only (4 robots).
+# One policy drives everyone; it sees each agent's body (env.body_obs), so it learns body-specific behaviour.
+spec: configs/world.json
+gpus: [0, 1]
+seed: 0
+init_from: runs/world_robots/best.pt
+
+population: 8
+generations: 20
+updates_per_generation: 40
+num_worlds: 1024
+
+env:
+  goal_timeout: 600
+  episode_len: 1500
+  poi_prob: 0.7
+  body_obs: true               # own body + neighbours' (robot?, radius) in the observation
+  r_robot_social: 0.5          # robots pay for coming within robot_social_dist of a person
+  robot_social_dist: 1.2
+  n_cars: 8
+  goal_min_dist: 4.0
+
+policy:
+  hidden: 256
+  layers: 3
+
+ppo:
+  lr: 2.0e-4                   # fine-tuning a trained policy
+  gamma: 0.99
+  lam: 0.95
+  clip: 0.2
+  ent_coef: 0.002
+  vf_coef: 0.5
+  epochs: 4
+  minibatches: 4
+  rollout_len: 64
+  max_grad_norm: 1.0
+  target_kl: 0.03
+  selfplay_frac: 0.5
+
+eval:
+  worlds: 64
+  steps: 1200
+
+pbt:
+  exploit_frac: 0.25
+  perturb: [0.8, 1.25]
+  width_choices: [256]         # keep the warm-started width
+  width_mutation_prob: 0.0
+  archive_size: 8
+  distill_every: 5
+  distill_teachers: 3
+  distill_steps: 300
+
+selfplay:
+  archive_prob: 0.5
+
+curriculum:
+  threshold: {success: 0.85, collision_rate: 0.04, goals_per_min: 2.5, car_hit_rate: 0.001,
+              robot_success: 0.8, human_robot_contact_rate: 0.002}
+  stages:
+    - {n_agents: 10, n_robots: 4}

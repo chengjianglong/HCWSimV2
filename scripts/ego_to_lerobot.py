@@ -13,7 +13,9 @@ Parquet columns:
     observation.state.both_hands [20], action.both_hands [14]
     observation.extrinsics.<view> [16]           cam-to-world 4x4 (OpenCV axes), row-major
     phase_index, cuts_done, timestamp, frame_index, episode_index, index, task_index, next.done
-Intrinsics per view are in meta/cameras.json (and the phase names in meta/info.json).
+    robot episodes also: observation.state.joints [J], action.joints [J]  arm + hand joint angles / next targets
+Intrinsics per view are in meta/cameras.json (and the phase names in meta/info.json). robot_type in meta/info.json is
+the embodiment (human_egocentric, or the robot id); one dataset holds one embodiment.
 """
 import argparse
 import json
@@ -85,9 +87,16 @@ def main():
         if not a.overwrite:
             sys.exit(f"{a.out} exists (use --overwrite)")
         shutil.rmtree(a.out)
+    bodies = {m.get("embodiment", "human") for _, m in eps}
+    if len(bodies) > 1:
+        sys.exit(f"{a.raw} mixes embodiments {sorted(bodies)}: export each into its own dataset")
+    body = bodies.pop()
+    robot = body != "human"
+    joint_names = ego.joint_state_actions(eps[0][1])[2] if robot else None
     views = a.views or eps[0][1]["views"]
     fps = eps[0][1]["fps"]
     tasks, episodes, all_state, all_act, all_sb, all_ab = {}, [], [], [], [], []
+    all_js, all_ja = [], []
     cameras = {}
     index = 0
     for ei, (d, m) in enumerate(eps):
@@ -109,6 +118,11 @@ def main():
             "task_index": np.full(n, ti, np.int64),
             "next.done": np.arange(n) == n - 1,
         }
+        if robot:
+            js, ja, _ = ego.joint_state_actions(m)
+            cols["observation.state.joints"], cols["action.joints"] = list(js), list(ja)
+            all_js.append(js)
+            all_ja.append(ja)
         for v in views:
             cols[f"observation.extrinsics.{v}"] = [np.asarray(f["cameras"][v], np.float32).reshape(-1) for f in m["frames"]]
         table = pa.table({k: (pa.array([np.asarray(x, np.float32) for x in c], type=pa.list_(pa.float32()))
@@ -149,6 +163,9 @@ def main():
         "task_index": {"dtype": "int64", "shape": [1], "names": None},
         "next.done": {"dtype": "bool", "shape": [1], "names": None},
     }
+    if robot:
+        features["observation.state.joints"] = vec(len(joint_names), joint_names)
+        features["action.joints"] = vec(len(joint_names), joint_names)
     for v in views:
         features[f"observation.images.{v}"] = {
             "dtype": "video", "shape": [res[1], res[0], 3], "names": ["height", "width", "channels"],
@@ -157,7 +174,7 @@ def main():
         features[f"observation.extrinsics.{v}"] = vec(16)
     total = int(sum(e["length"] for e in episodes))
     info = {
-        "codebase_version": "v2.0", "robot_type": "human_egocentric", "fps": fps,
+        "codebase_version": "v2.0", "robot_type": body if robot else "human_egocentric", "fps": fps,
         "total_episodes": len(episodes), "total_frames": total, "total_tasks": len(tasks),
         "total_videos": len(episodes) * len(views), "total_chunks": (len(episodes) - 1) // CHUNK + 1,
         "chunks_size": CHUNK, "splits": {"train": f"0:{len(episodes)}"},
@@ -182,6 +199,9 @@ def main():
     st = {"observation.state": ego.stats(np.concatenate(all_state)), "action": ego.stats(np.concatenate(all_act)),
           "observation.state.both_hands": ego.stats(np.concatenate(all_sb)),
           "action.both_hands": ego.stats(np.concatenate(all_ab))}
+    if robot:
+        st["observation.state.joints"] = ego.stats(np.concatenate(all_js))
+        st["action.joints"] = ego.stats(np.concatenate(all_ja))
     with open(os.path.join(meta, "stats.json"), "w") as f:
         json.dump(st, f, indent=1)
     with open(os.path.join(meta, "cameras.json"), "w") as f:

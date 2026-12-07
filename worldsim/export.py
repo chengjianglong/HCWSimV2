@@ -28,11 +28,19 @@ def rollout(net: ActorCritic, layout, n_agents, steps=600, seed=0, device="cuda"
             events.append((t + 1, -1, "contact"))
         for n in info["car_hit"][0].nonzero().flatten().tolist():
             events.append((t + 1, n, "car_hit"))
+    return package(env, layout, frames, events)
+
+
+def package(env, layout, frames, events):
+    """Snapshots of world 0 (+ events) -> the arrays blender/render_rollout.py reads."""
     cat = lambda k: torch.stack([f[k][0] for f in frames]).cpu().numpy()  # noqa: E731
     pos, yaw, v, phase = cat("pos"), cat("yaw"), cat("v"), cat("phase")
     # smooth the gait phase/speed for animation (sim speed can change abruptly on contact)
     joints = gait.joint_angles(phase, v).astype(np.float32)
     extra = dict(kind=np.array(layout.kind), bounds=np.array(layout.bounds or (0, 0, layout.width, layout.depth), dtype=np.float32))
+    body = frames[0]["body"][0].cpu().numpy()  # bodies are drawn at reset; a rollout is one episode
+    extra.update(body=np.array([env.body_names[b] for b in body]),
+                 radii=env.p["radius"][0].cpu().numpy().astype(np.float32))
     if "car_pos" in frames[0]:
         extra.update(car_pos=cat("car_pos").astype(np.float32), car_yaw=cat("car_yaw").astype(np.float32),
                      car_speed=cat("car_v").astype(np.float32),

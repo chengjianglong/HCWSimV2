@@ -39,7 +39,7 @@ class PPOTrainer:
     def collect(self):
         env, T = self.env, self.hp["rollout_len"]
         B, N, D = env.B, env.N, env.obs_dim
-        buf = dict(obs=torch.empty(T, B, N, D, device=self.dev), act=torch.empty(T, B, N, 2, device=self.dev),
+        buf = dict(obs=torch.empty(T, B, N, D, device=self.dev), act=torch.empty(T, B, N, self.net.cfg["act_dim"], device=self.dev),
                    logp=torch.empty(T, B, N, device=self.dev), val=torch.empty(T, B, N, device=self.dev),
                    rew=torch.empty(T, B, N, device=self.dev), done=torch.empty(T, B, N, device=self.dev))
         lm = self.learner.unsqueeze(-1)
@@ -144,5 +144,7 @@ def score(m):
 
     Collisions are weighted heavily (1% of steps in contact costs 0.8 goals/min) so selection
     favours polite walkers over fast ones that brush past furniture and people. Being hit by a car
-    (world mode) costs far more on top: 0.1% of steps under a car = -0.3."""
-    return m["goals_per_min"] * m["success"] - 80.0 * m["collision_rate"] - 300.0 * m.get("car_hit_rate", 0.0)
+    (world mode) costs far more on top: 0.1% of steps under a car = -0.3. With robots, a robot touching a person
+    costs as much as being hit by a car: robots must never bump into people."""
+    return (m["goals_per_min"] * m["success"] - 80.0 * m["collision_rate"] - 300.0 * m.get("car_hit_rate", 0.0)
+            - 300.0 * m.get("human_robot_contact_rate", 0.0))

@@ -1,0 +1,66 @@
+# Humans and humanoid robots sharing the world (house + garden + street). Training config.
+# Warm-starts from the human-only world policy; robots (configs/robots.json) are added stage by stage.
+# One policy drives everyone; it sees each agent's body (env.body_obs), so it learns body-specific behaviour.
+spec: configs/world.json
+gpus: [0, 1]
+seed: 0
+init_from: runs/world/best.pt   # the human-only world policy; its inputs are widened for the body features
+
+population: 8
+generations: 40
+updates_per_generation: 40
+num_worlds: 1024
+
+env:
+  goal_timeout: 600
+  episode_len: 1500
+  poi_prob: 0.7
+  body_obs: true               # own body + neighbours' (robot?, radius) in the observation
+  r_robot_social: 0.5          # robots pay for coming within robot_social_dist of a person
+  robot_social_dist: 1.2
+  n_cars: 8
+  goal_min_dist: 4.0
+
+policy:
+  hidden: 256
+  layers: 3
+
+ppo:
+  lr: 2.0e-4                   # fine-tuning a trained policy
+  gamma: 0.99
+  lam: 0.95
+  clip: 0.2
+  ent_coef: 0.002
+  vf_coef: 0.5
+  epochs: 4
+  minibatches: 4
+  rollout_len: 64
+  max_grad_norm: 1.0
+  target_kl: 0.03
+  selfplay_frac: 0.5
+
+eval:
+  worlds: 64
+  steps: 1200
+
+pbt:
+  exploit_frac: 0.25
+  perturb: [0.8, 1.25]
+  width_choices: [256]         # keep the warm-started width
+  width_mutation_prob: 0.0
+  archive_size: 8
+  distill_every: 5
+  distill_teachers: 3
+  distill_steps: 300
+
+selfplay:
+  archive_prob: 0.5
+
+curriculum:
+  threshold: {success: 0.85, collision_rate: 0.04, goals_per_min: 2.5, car_hit_rate: 0.001,
+              robot_success: 0.8, human_robot_contact_rate: 0.002}
+  stages:                      # 6 people throughout; robots join one body type at a time, then mixed
+    - {n_agents: 7, n_robots: 1, robot_pool: [unitree_g1]}
+    - {n_agents: 8, n_robots: 2, robot_pool: [unitree_g1, unitree_h1, agibot_x1]}
+    - {n_agents: 9, n_robots: 3}
+    - {n_agents: 10, n_robots: 4}
