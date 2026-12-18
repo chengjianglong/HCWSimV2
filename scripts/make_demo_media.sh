@@ -8,7 +8,7 @@
 # e.g. while the GPUs are busy training (about 5 h on a 20-thread Xeon; needs ~8 GB RAM).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-WORLD_CKPT=${1:-runs/world_robots_ft/best.pt}
+WORLD_CKPT=${1:-runs/world_robots_fwd/best.pt}
 ROOM_CKPT=${2:-runs/main/best.pt}
 PY=.venv/bin/python
 BL=tools/blender/blender
@@ -31,7 +31,7 @@ mp4() {  # mp4 <video> <out.mp4>: small web-friendly copy
 }
 
 # --- world: one rollout, six cameras --------------------------------------------------------
-# Seed 7 (runs/world_robots_ft) draws four different robots (X1, the two stand-ins, H1); an Optimus stand-in crosses
+# Seed 7 (runs/world_robots_fwd) draws four different robots (X1, the two stand-ins, H1); an Optimus stand-in crosses
 # the street, and two people use the kitchen after step 160, so the house and kitchen cameras render from there.
 # Clips are rendered only as long as the README and the video use them.
 if [ ! -f $TMP/world.npz ]; then

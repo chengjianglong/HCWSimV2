@@ -8,7 +8,7 @@
 # Resumable: steps whose outputs exist are skipped (delete docs/media/robots_* or renders/robots to redo them).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-WORLD_CKPT=${1:-runs/world_robots_ft/best.pt}
+WORLD_CKPT=${1:-runs/world_robots_fwd/best.pt}
 PY=.venv/bin/python
 BL=tools/blender/blender
 FF=$($PY -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())")
@@ -28,8 +28,8 @@ mp4() { "$FF" -v error -y -i "$1" -c:v libx264 -crf 23 -preset slow -pix_fmt yuv
 "$FF" -v error -y -i $TMP/lineup.png -q:v 3 $OUT/robots_lineup.jpg
 
 # --- world: follow one robot through a stretch of a rollout where several robots are in view -----------------
-# Seed 7 of runs/world_robots_ft (6 people, an X1, an H1 and both stand-ins, all walking in MuJoCo; the rollout of
-# scripts/make_demo_media.sh): from step 260 the Optimus stand-in walks up the front path past the H1 and into
+# Seed 7 of runs/world_robots_fwd (6 people, an X1, an H1 and both stand-ins, all walking in MuJoCo; the rollout of
+# scripts/make_demo_media.sh): from step 260 the Optimus stand-in walks up the front path (the H1 heads off by the side gate) and into
 # the living room, where the X1 and the Figure 02 stand-in are. Another checkpoint needs its own seed and window.
 WORLD_SEED=${WORLD_SEED:-7}
 WORLD_FROM=${WORLD_FROM:-260}

@@ -232,7 +232,7 @@ def main():
         "c8": ("Navigation", "Routes come from a GPU navigation grid; road cells cost 4×, so people use the crossing"),
         "c9": ("Results · world run, 6 people and 8 cars", "99.9% goal success at 5.8 goals/min; collisions down from 7% to 0.7% of steps; car hits 0.01%"),
         "c14": ("Humanoid robots · MuJoCo physics", "A Unitree H1 on Unitree's walking policy; the stand-ins and AgiBot X1 on walkers trained here"),
-        "c15": ("One policy for everyone", "It steers people and robots alike; with the walkers' real speed limits the robots reach 81% of their goals"),
+        "c15": ("One policy for everyone", "It steers people and robots alike; with the walkers' real speed limits, always walking forwards, the robots reach 73% of their goals"),
         "c16": ("The same task by a robot", "A Unitree G1 chops the apple, filmed by its own head camera (left); joint angles are logged per frame"),
         "c10": ("Room mode · Cycles", "Photo-realistic Microsoft Rocketbox avatars with motion-captured gaits"),
     }

@@ -44,9 +44,9 @@ Results are rendered as videos or saved as `.blend` and `.bvh` files.
 All clips are rollouts from trained checkpoints (no scripted paths): every person and robot picks its own next goal,
 plans a route and walks it. The people's motion-captured gait is time-scaled to the learned speed; the robots replay
 the joint angles their walkers produced in MuJoCo. Click a title for the full-length MP4.
-The world clips are one 25 s rollout of `runs/world_robots_ft/best.pt` seen from six cameras: 6 people, 8 cars and
-4 robots (an AgiBot X1, a Unitree H1 and the Figure 02 and Optimus stand-ins). No robot fell, and a robot touched a
-person in 3 of 500 steps.
+The world clips are one 25 s rollout of `runs/world_robots_fwd/best.pt` seen from six cameras: 6 people, 8 cars and
+4 robots (an AgiBot X1, a Unitree H1 and the Figure 02 and Optimus stand-ins). Robots only walk forwards. No robot
+fell, and a robot touched a person in 20 of 500 steps.
 The [project demo](docs/media/demo.mp4) (about 2 min, captioned) strings these clips together with the top-down map,
 the self-improvement loop, the training results, two multi-view egocentric chopping episodes and a robot doing the same task.
 
@@ -61,8 +61,8 @@ the self-improvement loop, the training results, two multi-view egocentric chopp
 | <img src="docs/media/world_aerial.gif" width="400" alt="Aerial view of the whole lot and street with traffic, people and robots"> | <img src="docs/media/room.gif" width="400" alt="Three Rocketbox avatars walking between furniture in the living room"> |
 | The whole lot: the house and its kitchen, fenced garden, front yard, sidewalks, two-lane street and bus stop. | The original living-room task (people only) with photo-realistic Microsoft Rocketbox avatars, path-traced in Cycles. |
 | [**Robots up close**](docs/media/robots_world.mp4) | [**A robot chops the apple**](docs/media/robots_kitchen.mp4) |
-| <img src="docs/media/robots_world.gif" width="400" alt="Follow camera on a white humanoid robot walking up the front path past a black Unitree H1 and into the living room, where two more robots and three people are"> | <img src="docs/media/robots_kitchen.gif" width="400" alt="Unitree G1 chopping an apple, head camera and scene camera"> |
-| A follow camera on the Optimus stand-in, walking in MuJoCo: up the front path past a Unitree H1 and into the living room, to the AgiBot X1, the Figure 02 stand-in and three people. See [Humanoid robots](#humanoid-robots). | The kitchen task done by a Unitree G1, from its head camera and a scene camera; arms by MuJoCo IK. |
+| <img src="docs/media/robots_world.gif" width="400" alt="Follow camera on a white humanoid robot walking up the front path while a black Unitree H1 heads off by the side gate, then into the living room, where two more robots and three people are"> | <img src="docs/media/robots_kitchen.gif" width="400" alt="Unitree G1 chopping an apple, head camera and scene camera"> |
+| A follow camera on the Optimus stand-in, walking in MuJoCo: up the front path, as a Unitree H1 heads for the side path, and into the living room, to the AgiBot X1, the Figure 02 stand-in and three people. See [Humanoid robots](#humanoid-robots). | The kitchen task done by a Unitree G1, from its head camera and a scene camera; arms by MuJoCo IK. |
 
 <p align="center">
   <img src="docs/media/world_top.jpg" width="760" alt="Top-down orthographic map of the world">
@@ -84,7 +84,8 @@ There are two modes, each with its own spec and training config:
 | **World** | `configs/world.json` (includes `room.json`) | `configs/world.yaml` | Move between rooms, garden, yard and street: through doors and the garden gate, across the road at the crossing, around traffic |
 | **Room** | `configs/room.json` | `configs/default.yaml` | Walk between furniture inside the living room only |
 
-World mode can also include humanoid robots (`configs/world_robots.yaml`, `configs/world_robots_ft.yaml`); see
+World mode can also include humanoid robots (`configs/world_robots.yaml`, `configs/world_robots_ft.yaml`,
+`configs/world_robots_fwd.yaml`); see
 [Humanoid robots](#humanoid-robots). A third pipeline, the **egocentric kitchen** (`configs/kitchen.json`), produces multi-view first-person manipulation
 data for VLA training rather than walking policies; see [Egocentric kitchen data](#egocentric-kitchen-data-for-vla-training).
 
@@ -431,6 +432,38 @@ run. With 10 people and no robots it is still as good as before: 99.3% success, 
 (`runs/world_robots` on the same 60 s benchmark: 99.1%, 4.8, 1.6%). Robot success moved between 76% and 82% from
 generation to generation without a clear trend, so more generations of the same setup are unlikely to add much.
 
+**Forward-only robots** (`runs/world_robots_fwd`, the policy in use): the policies above could back a robot up at up
+to 0.2 m/s, and under physics the robots then visibly walked backwards (the H1 in half of the steps of the demo
+rollout). Robots now have `min_speed` 0 in `configs/robots.json`: they stop and turn in place instead (people still
+step back). Taking reverse away from the fine-tuned policy as it was cost robot success and doubled the contacts, so
+it was fine-tuned again for 20 generations with the forward-only limit (same recipe, about 3 hours; best member
+from gen 17):
+
+```bash
+.venv/bin/python train.py --config configs/world_robots_fwd.yaml --name world_robots_fwd
+```
+
+Same benchmark (6 people, 4 robots, 8 cars, 64 worlds, 60 s, kinematic robots):
+
+| Policy | Robot limits | Robot success | Robot goals / min | Robot collisions | Human–robot contact | Within 1.2 m of a person |
+|---|---|---|---|---|---|---|
+| `runs/world_robots_ft` | reverse to −0.2 m/s | 81.4% | 2.3 | 1.8% | 0.18% | 28% of steps |
+| `runs/world_robots_ft` | forward only | 75.6% | 2.0 | 3.5% | 0.45% | 32% of steps |
+| `runs/world_robots_fwd` | forward only | 72.8% | 1.9 | 1.7% | 0.13% | 36% of steps |
+
+The new policy keeps robots off people (contact back under the 0.2% gate, collisions back to 1.7%) by being more
+careful: robots average 0.53 m/s and reach fewer goals. With 10 people and no robots it is unchanged (98.2% success,
+4.7 goals / min, 1.3% collisions).
+
+The walkers get their share of the fix in `worldsim/wbc/controllers.py` (`ForwardGuard`). Unitree's H1 walker drifts
+back at ~0.05 m/s when asked to stand, and the X1 walker backs up at up to 0.14 m/s when asked to turn in place. Three
+corrections to the forward command handle this: +0.06 m/s for the H1 (`locomotion.vx_offset`), at least 0.08 m/s while
+the X1 turns (`locomotion.turn_vx_min`), and, for every robot, the smoothed backward speed of the base added back to
+the command, which catches the step back when a walker stops. On flat ground no walker now drifts backwards standing
+or turning in place. In the world (seeds 7, 1 and 2, 25 s each) a robot moves back by more than 5 cm within a second
+in 0–6% of the time, against 44% for the H1 before. What is left is mostly a robot turning in place against a wall,
+a plant or another body and being pushed off it.
+
 ### Physics: robots walking in MuJoCo
 `evaluate.py --physics` closes the loop between the navigation policy and the robots' walkers:
 1. Every 0.05 s, the policy picks each robot's speed and turn rate.
@@ -441,25 +474,26 @@ generation to generation without a clear trend, so more generations of the same 
 The rollout records the robots' joint angles, which the renderer replays. Robots without a walker stay kinematic.
 
 ```bash
-.venv/bin/python evaluate.py --ckpt runs/world_robots_ft/best.pt --agents 8 --robots 2 --robot-pool unitree_g1 unitree_h1 \
+.venv/bin/python evaluate.py --ckpt runs/world_robots_fwd/best.pt --agents 8 --robots 2 --robot-pool unitree_g1 unitree_h1 \
     --physics --device cpu --out renders/phys.npz
 .venv/bin/python train_loco.py agibot_x1            # a walker for robots without one (CPU threads, hours)
 ```
 
 Example run with the earlier checkpoint: `runs/world_robots/best.pt` steering two Unitree H1s in MuJoCo among 6 people, 30 s (seed 2). No falls;
 the walkers tracked the commanded speed to 0.06 m/s and turn rate to 0.13 rad/s; a robot touched a person in 3 of 600
-steps. The rollout behind the [world clips](#demos) (`runs/world_robots_ft/best.pt`, seed 7, 25 s) had an X1, an H1
-and both stand-ins: no falls, speed tracked to 0.09 m/s and turn rate to 0.46 rad/s, and a robot touched a person in
-3 of 500 steps. These runs are single samples; the kinematic benchmark above is the measured one.
+steps. The rollout behind the [world clips](#demos) (`runs/world_robots_fwd/best.pt`, seed 7, 25 s) had an X1, an H1
+and both stand-ins: no falls, speed tracked to 0.10 m/s and turn rate to 0.46 rad/s, and a robot touched a person in
+20 of 500 steps (3 with the earlier `runs/world_robots_ft`, whose robots backed away from people). These runs are
+single samples; the kinematic benchmark above is the measured one.
 
 <p align="center">
   <a href="docs/media/robots_world.mp4"><img src="docs/media/robots_world.gif" width="640" alt="Follow camera on the Optimus stand-in entering the living room, where an AgiBot X1, the Figure 02 stand-in and three people are"></a>
-  <br><sub>Four robots walking in MuJoCo among 6 people, steered by the fine-tuned humans + robots policy
-  (<code>runs/world_robots_ft/best.pt</code>): the last 12 s of the seed-7 rollout behind the <a href="#demos">world clips</a>.
-  The camera follows the Optimus stand-in from the sidewalk up the front path, past a Unitree H1 (black, on Unitree's own
-  walking policy) and through the front door into the living room, where the AgiBot X1 and the Figure 02 stand-in are
+  <br><sub>Four robots walking in MuJoCo among 6 people, steered by the forward-only humans + robots policy
+  (<code>runs/world_robots_fwd/best.pt</code>): the last 12 s of the seed-7 rollout behind the <a href="#demos">world clips</a>.
+  The camera follows the Optimus stand-in from the sidewalk up the front path, while a Unitree H1 (black, on Unitree's own
+  walking policy) heads off by the side gate, and through the front door into the living room, where the AgiBot X1 and the Figure 02 stand-in are
   with three people (roof hidden). The stand-ins and X1 walk on the walkers trained here. No falls in the 25 s rollout;
-  a robot touched a person in 3 of 500 steps. The renderer replays the recorded joint angles (Cycles, photo-asset
+  a robot touched a person in 20 of 500 steps. The renderer replays the recorded joint angles (Cycles, photo-asset
   world, goal markers hidden). <a href="docs/media/robots_world.mp4">MP4</a></sub>
 </p>
 
@@ -693,7 +727,7 @@ the procedural visuals while the measured `room.json` stays the physics.
 ```
 configs/   room.json (the room), world.json (house + garden + street), kitchen.json (the kitchen: ego scene and the house annex), default.yaml (room training), world.yaml (world training),
            assets.json (photo-scanned textures, models and HDRIs per slot), robots.json (humanoid robots), world_robots.yaml (humans + robots),
-           world_robots_ft.yaml (fine-tune with the walkers' real limits)
+           world_robots_ft.yaml (fine-tune with the walkers' real limits), world_robots_fwd.yaml (fine-tune with forward-only robots)
 blender/   build_room.py, build_world.py, build_kitchen.py, build_human.py, rocketbox.py, cars.py, render_rollout.py, common.py
            chop.py (chopping task + arm IK), ego_rig.py (camera rig), gen_ego_episodes.py (ego data generator),
            pbr.py (photo materials, HDRI sky), models.py (real models fitted in the JSON boxes, scattering),

@@ -66,6 +66,7 @@ def physics_rollout(net, layout, spec_path, n_agents, steps=600, seed=0, device=
     base_rec = np.full((steps + 1, n_agents, 7), np.nan, dtype=np.float32)
     q_rec = np.zeros((steps + 1, n_agents, J), dtype=np.float32)
     jnames = np.full((n_agents, J), "", dtype=object)
+    cmd_rec = np.zeros((steps + 1, n_agents, 2), dtype=np.float32)  # walker command (v, w) per step
     vis_map = {}
     for i in robots:
         names = vis[i].joint_names
@@ -94,6 +95,8 @@ def physics_rollout(net, layout, spec_path, n_agents, steps=600, seed=0, device=
         a, _, _ = net.act(obs, deterministic=deterministic)
         obs, _, _, info = env.step(a)
         cmd = [(float(env.v[0, i]), float(env.w[0, i])) for i in phys]
+        for k, i in enumerate(phys):
+            cmd_rec[t + 1, i] = cmd[k]
         for j, i in enumerate(people):
             set_mocap(m, d, f"human{j}", env.pos[0, i].tolist(), float(env.yaw[0, i]))
         if n_cars:
@@ -148,6 +151,7 @@ def physics_rollout(net, layout, spec_path, n_agents, steps=600, seed=0, device=
                         track_err_v=stats["track_v"] / n, track_err_w=stats["track_w"] / n,
                         human_robot_contact_steps=stats["hr_contacts"])
     data.update(robot_base=base_rec, robot_qpos=q_rec, robot_joints=jnames.astype(str),
+                robot_cmd=cmd_rec,
                 robot_nq=np.array([len(vis[i].joints) if i in vis else 0 for i in range(n_agents)]),
                 physics=np.array(phys_summary, dtype=object),
                 falls=np.array([e for e in events if e[2] == "fall"], dtype=object))

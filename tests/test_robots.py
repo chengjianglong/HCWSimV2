@@ -26,7 +26,7 @@ def test_registry_is_consistent():
         assert r["specs"]["height"] > 1.0 and r["specs"]["mass"] > 20, rid
         a = r["agent"]
         assert 0.15 <= a["radius"] <= 0.4 and 0 < a["max_speed"] <= r["specs"]["max_speed"], rid
-        assert a["min_speed"] < 0 < a["accel"] and a["max_turn"] > 0, rid
+        assert a["min_speed"] == 0 < a["accel"] and a["max_turn"] > 0, rid  # robots never walk backwards
         assert r["cameras"] and all({"name", "body", "pos", "pitch", "hfov"} <= set(c) for c in r["cameras"]), rid
         assert set(r["ee"]) == {"left", "right"}, rid
         if r["approximation"]:
