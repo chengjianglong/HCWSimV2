@@ -473,6 +473,18 @@ a plant or another body and being pushed off it.
 
 The rollout records the robots' joint angles, which the renderer replays. Robots without a walker stay kinematic.
 
+**Upper body, as people carry it.** The walkers only drive the legs; their arms hang and their torsos tip with the
+pelvis, so a robot moved like a rigid object. The recorded pose is therefore given a human upper body
+(`worldsim/robots/upper_body.py`, applied in `worldsim/wbc/runner.py`):
+- the waist's pitch and roll joints keep the chest vertical, cancelling the pelvis's tilt (Figure 02 and Optimus
+  stand-ins: 14° mean lean in the simulation, 0.5° rendered; X1 within 0.8°; H1 has no waist pitch or roll joint);
+- the waist's yaw cancels the pelvis's step-by-step twist, so the shoulders face where the robot walks;
+- the arms swing opposite the legs, from the hip angles, with the elbows slightly bent;
+- the head is held at its standing pose.
+
+The simulated angles stay in the rollout as `robot_qpos_sim`. The turn rate sent to the walkers is low-passed (0.3 s),
+which cuts the sign flips of its turn command from 1.4 to 0.4–1.0 a second.
+
 ```bash
 .venv/bin/python evaluate.py --ckpt runs/world_robots_fwd/best.pt --agents 8 --robots 2 --robot-pool unitree_g1 unitree_h1 \
     --physics --device cpu --out renders/phys.npz
@@ -482,8 +494,8 @@ The rollout records the robots' joint angles, which the renderer replays. Robots
 Example run with the earlier checkpoint: `runs/world_robots/best.pt` steering two Unitree H1s in MuJoCo among 6 people, 30 s (seed 2). No falls;
 the walkers tracked the commanded speed to 0.06 m/s and turn rate to 0.13 rad/s; a robot touched a person in 3 of 600
 steps. The rollout behind the [world clips](#demos) (`runs/world_robots_fwd/best.pt`, seed 7, 25 s) had an X1, an H1
-and both stand-ins: no falls, speed tracked to 0.10 m/s and turn rate to 0.46 rad/s, and a robot touched a person in
-20 of 500 steps (3 with the earlier `runs/world_robots_ft`, whose robots backed away from people). These runs are
+and both stand-ins: no falls, speed tracked to 0.09 m/s and turn rate to 0.44 rad/s, and a robot touched a person in
+18 of 500 steps (3 with the earlier `runs/world_robots_ft`, whose robots backed away from people). These runs are
 single samples; the kinematic benchmark above is the measured one.
 
 <p align="center">
@@ -493,8 +505,8 @@ single samples; the kinematic benchmark above is the measured one.
   The camera follows the Optimus stand-in from the sidewalk up the front path, while a Unitree H1 (black, on Unitree's own
   walking policy) heads off by the side gate, and through the front door into the living room, where the AgiBot X1 and the Figure 02 stand-in are
   with three people (roof hidden). The stand-ins and X1 walk on the walkers trained here. No falls in the 25 s rollout;
-  a robot touched a person in 20 of 500 steps. The renderer replays the recorded joint angles (Cycles, photo-asset
-  world, goal markers hidden). <a href="docs/media/robots_world.mp4">MP4</a></sub>
+  a robot touched a person in 18 of 500 steps. The renderer replays the recorded leg angles with the upper body held
+  upright and the arms swinging (Cycles, photo-asset world, goal markers hidden). <a href="docs/media/robots_world.mp4">MP4</a></sub>
 </p>
 
 ### Robot egocentric data

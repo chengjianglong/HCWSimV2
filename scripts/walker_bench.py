@@ -27,8 +27,13 @@ def bench(rid, ckpt, reps=8, threads=4, vmax=None, settle=100, measure=300):
     straight = [(round(float(v), 3), 0.0) for v in np.linspace(vmax / 4, vmax, 4)]
     cmds = turns + straight
     B = len(cmds) * reps
-    env = LocoEnv(rid, B, threads, seed=1, episode_s=1e6, cmd_resample_s=1e6, cmd_max=vmax)
-    net = ActorCritic.from_checkpoint(ckpt)
+    ck = torch.load(ckpt, weights_only=False, map_location="cpu")
+    reward = ck.get("reward", "default")  # the walker's own mode: "human" walkers run on the human gait reference
+    env = LocoEnv(rid, B, threads, seed=1, episode_s=1e6, cmd_resample_s=1e6, cmd_max=vmax,
+                  reward=reward if reward == "human" else "default")
+    if env.spec.gait is not None:
+        env.spec.set_blend(ck.get("blend", 1.0))
+    net = ActorCritic.from_checkpoint(ck)
     cmd = np.array([(vx, 0.0, w) for vx, w in cmds for _ in range(reps)])
     env.cmd[:] = cmd
     alive = np.ones(B, bool)

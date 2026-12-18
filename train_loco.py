@@ -38,9 +38,12 @@ def main():
                     help="initial max forward command (m/s), raised by 0.1 whenever tracking is good; <= 0: full range")
     ap.add_argument("--cmd-gate", type=float, default=0.7,
                     help="widen the command range when the robot reaches this share of the commanded speed")
-    ap.add_argument("--reward", default="default", choices=["default", "speed", "turn", "turn_soft"],
-                    help="reward preset (worldsim.wbc.loco_env.REWARD_PRESETS); speed: push walkers that stay slow; turn: speed + turning; turn_soft: gentler turn, harsher falls")
+    ap.add_argument("--reward", default="default", choices=["default", "speed", "turn", "turn_soft", "human"],
+                    help="reward preset (worldsim.wbc.loco_env.REWARD_PRESETS); speed: push walkers that stay slow; turn: speed + turning; turn_soft: gentler turn, harsher falls; human: walk like a person (residual on the retargeted human walk)")
     ap.add_argument("--no-gait", action="store_true", help="do not re-record the gait library at the end")
+    ap.add_argument("--blend", type=int, nargs=2, default=[0, 600], metavar=("START", "END"),
+                    help="--reward human: raise the human gait blend from 0 at update START to 1 at END (start from a "
+                         "walker that already walks: --init, or a few hundred updates of ordinary walking first)")
     a = ap.parse_args()
 
     from torch.utils.tensorboard import SummaryWriter
@@ -68,7 +71,10 @@ def main():
     print(f"[loco] {a.robot}: obs {env.obs_dim} act {env.act_dim} envs {a.envs} threads {env.nthread} -> {out}", flush=True)
     t0 = time.time()
     best = None
+    blend = lambda u: min(1.0, max(0.0, (u - a.blend[0]) / max(a.blend[1] - a.blend[0], 1)))  # noqa: E731
     for u in range(1, a.updates + 1):
+        if env.spec.gait is not None:
+            env.spec.set_blend(blend(u))
         env.reset_stats()
         logs = tr.train(1)
         s = env.summary()
@@ -80,7 +86,7 @@ def main():
                         **{k: round(v, 4) for k, v in logs.items()})
             with open(os.path.join(out, "history.jsonl"), "a") as f:
                 f.write(json.dumps(line) + "\n")
-            print(f"[loco {u:5d}] {line['minutes']:6.1f} min  reward {logs['mean_reward']:.4f}  falls/min "
+            print(f"[loco {u:5d}] {line['minutes']:6.1f} min  blend {env.spec.blend:.2f}  reward {logs['mean_reward']:.4f}  falls/min "
                   f"{s['falls_per_min']:.2f}  err v {s['track_err_v']:.3f} w {s['track_err_w']:.3f}  "
                   f"speed ratio {s['track_moving']:.2f}  turn ratio {s['turn_moving']:.2f}  cmd<={env.cmd_max:.1f}  sps {logs['sps']:.0f}", flush=True)
         # command curriculum: faster commands once the robot tracks the current range and rarely falls
@@ -89,12 +95,14 @@ def main():
             env.cmd_max = min(env.spec.max_speed, env.cmd_max + 0.1)
             print(f"[loco {u:5d}] command range -> {env.cmd_max:.1f} m/s", flush=True)
         if u % 50 == 0 or u == a.updates:
-            ck = net.checkpoint(robot=a.robot, update=u, metrics=s, hp=HP, cmd_max=env.cmd_max, reward=a.reward)
+            ck = net.checkpoint(robot=a.robot, update=u, metrics=s, hp=HP, cmd_max=env.cmd_max, reward=a.reward,
+                                blend=env.spec.blend)
             torch.save(ck, path + ".tmp")
             os.replace(path + ".tmp", path)
             # keep the best walker on the full command range (tracking first: standing still never falls)
             key = s["track_err_v"] + 0.5 * s["track_err_w"] + 0.02 * s["falls_per_min"]
-            if env.cmd_max >= env.spec.max_speed - 1e-6 and (best is None or key < best):
+            if (env.cmd_max >= env.spec.max_speed - 1e-6 and env.spec.blend >= (1.0 if env.spec.gait is not None else 0.0)
+                    and (best is None or key < best)):
                 best = key
                 torch.save(ck, os.path.join(out, "walker_best.pt"))
     tb.close()

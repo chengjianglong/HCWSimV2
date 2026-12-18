@@ -21,8 +21,12 @@ import torch
 from ..env import VecRoomEnv
 from ..export import package
 from ..robots.model import RobotModel
+from ..robots.upper_body import naturalize, norm
 from .controllers import make_controller, yaw_of
 from .scene import build_scene, hide_mocap, set_mocap
+
+
+TURN_TAU = 0.3  # s, low-pass of the turn rate sent to the walkers
 
 
 @torch.no_grad()
@@ -76,7 +80,9 @@ def physics_rollout(net, layout, spec_path, n_agents, steps=600, seed=0, device=
         names = vis[i].joint_names
         sl = ctls[k].slot
         cn = ctls[k].joint_names if hasattr(ctls[k], "joint_names") else ctls[k].spec.joint_names
-        vis_map[i] = [(names.index(n), sl.qadr[j]) for j, n in enumerate(cn) if n in names]
+        # physics and visual joint names may differ by a "_joint" suffix (Unitree H1)
+        vnorm = [norm(n) for n in names]
+        vis_map[i] = [(vnorm.index(norm(n)), sl.qadr[j]) for j, n in enumerate(cn) if norm(n) in vnorm]
 
     def record(t):
         for k, i in enumerate(phys):
@@ -91,10 +97,14 @@ def physics_rollout(net, layout, spec_path, n_agents, steps=600, seed=0, device=
     frames, events = [env.snapshot()], []
     record(0)
     obs = env.observe()
+    w_f = [0.0] * len(phys)
     for t in range(steps):
         a, _, _ = net.act(obs, deterministic=deterministic)
         obs, _, _, info = env.step(a)
-        cmd = [(float(env.v[0, i]), float(env.w[0, i])) for i in phys]
+        # the policy's turn rate flips sign ~1.4 times a second; people turn in smooth curves, so the walkers get it
+        # low-passed (TURN_TAU); the env keeps the policy's own state and gets the measured pose back
+        w_f = [wf + min(dt / TURN_TAU, 1.0) * (float(env.w[0, i]) - wf) for wf, i in zip(w_f, phys)]
+        cmd = [(float(env.v[0, i]), w_f[k]) for k, i in enumerate(phys)]
         for k, i in enumerate(phys):
             cmd_rec[t + 1, i] = cmd[k]
         for j, i in enumerate(people):
@@ -144,6 +154,12 @@ def physics_rollout(net, layout, spec_path, n_agents, steps=600, seed=0, device=
             events.append((t + 1, n, "car_hit"))
     for j in range(len(people)):
         hide_mocap(m, d, f"human{j}")
+    # rendered pose: legs and base as simulated, a human-like upper body on top (worldsim.robots.upper_body);
+    # the simulated joint angles are kept as robot_qpos_sim
+    q_sim = q_rec.copy()
+    for i in phys:
+        nj = len(vis[i].joint_names)
+        q_rec[:, i, :nj] = naturalize(bodies[i], vis[i].joint_names, q_sim[:, i, :nj], base_rec[:, i], dt)
     data = package(env, layout, frames, events)
     n = max(stats["n"], 1)
     phys_summary = dict(robots_physics=[bodies[i] for i in phys], robots_kinematic=[bodies[i] for i in kin_robots],
@@ -151,7 +167,7 @@ def physics_rollout(net, layout, spec_path, n_agents, steps=600, seed=0, device=
                         track_err_v=stats["track_v"] / n, track_err_w=stats["track_w"] / n,
                         human_robot_contact_steps=stats["hr_contacts"])
     data.update(robot_base=base_rec, robot_qpos=q_rec, robot_joints=jnames.astype(str),
-                robot_cmd=cmd_rec,
+                robot_cmd=cmd_rec, robot_qpos_sim=q_sim,
                 robot_nq=np.array([len(vis[i].joints) if i in vis else 0 for i in range(n_agents)]),
                 physics=np.array(phys_summary, dtype=object),
                 falls=np.array([e for e in events if e[2] == "fall"], dtype=object))
