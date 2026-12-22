@@ -28,7 +28,7 @@ class LocoSpec:
     period, control_dt, sim_dt, action_scale = 0.8, 0.02, 0.002, 0.25
     cmd_scale = np.array([2.0, 2.0, 0.25])
 
-    def __init__(self, rid):
+    def __init__(self, rid, human=False):
         self.rid = rid
         rm = RobotModel(rid, "physics")
         m = rm.m
@@ -61,11 +61,53 @@ class LocoSpec:
         self.act_dim = nA
         self.obs_dim = 9 + 3 * nA + 2
         self.max_speed = float(agent_params(rid)["max_speed"])
+        # human gait (train_loco.py --reward human): joint targets are the retargeted human walk at the gait phase and
+        # commanded speed (worldsim.robots.human_gait) plus the action; the gait period is the robot's own
+        self.gait = None
+        self.stand_z = self.home_z
+        self.blend = 0.0
+        if human:
+            from ..robots.human_gait import human_gait
+            self.gait = human_gait(rid, tuple(self.joint_names))
+            q = rm.home().copy()
+            idx = [rm.joint_names.index(n) for n in self.joint_names]
+            q[rm.qadr[idx]] = self.gait.targets(self.default, [0.3], [0.6 * self.max_speed])[0]
+            rm.d.qpos[:] = q
+            mujoco.mj_forward(rm.m, rm.d)
+            self.stand_z_human = float(q[2] - rm.lowest_point())   # pelvis height at mid-stance of the reference
+            # upper body vertical, as people hold it: the waist's pitch / roll joints cancel the pelvis's tilt
+            from ..robots.upper_body import norm, upright_waist
+            jn = [norm(n) for n in self.joint_names]
+            self.upright = [(jn.index(n), 1 if axis == "pitch" else 0, g) for n, axis, g in upright_waist(rid, "physics")
+                            if n in jn]
+            self.set_blend(1.0)
 
-    def targets(self, action):
-        """action [..., nA] in [-1, 1] -> joint targets [..., J]."""
-        t = np.broadcast_to(self.default, action.shape[:-1] + self.default.shape).copy()
+    def set_blend(self, b):
+        """Human gait blend 0..1: the targets' base goes from the standing pose (0, an ordinary walker) to the human
+        reference (1), and with it the gait period (0.8 s to the robot's human period) and the standing height.
+        train_loco.py --reward human raises it during training, starting from a walker that already walks."""
+        self.blend = b = float(np.clip(b, 0.0, 1.0))
+        self.period = LocoSpec.period + b * (self.gait.period - LocoSpec.period)
+        self.stand_z = self.home_z + b * (self.stand_z_human - self.home_z)
+
+    def base(self, shape, phase=None, v=None):
+        """Joint targets before the action: the standing pose, or the human reference at (phase, v)."""
+        if self.gait is None or phase is None:
+            return np.broadcast_to(self.default, shape + self.default.shape).copy()
+        ph, vv = np.broadcast_to(phase, shape).reshape(-1), np.broadcast_to(v, shape).reshape(-1)
+        ref = self.gait.targets(self.default, ph, vv).reshape(shape + self.default.shape)
+        return self.default + self.blend * (ref - self.default)
+
+    def targets(self, action, phase=None, v=None, quat=None):
+        """action [..., nA] in [-1, 1] -> joint targets [..., J] (phase 0..1 and forward speed v: human gait; with
+        the pelvis orientation quat [..., 4], the waist keeps the upper body vertical)."""
+        t = self.base(action.shape[:-1], phase, v)
         t[..., self.act_idx] += self.action_scale * np.clip(action, -1, 1)
+        if self.gait is not None and quat is not None and self.upright:
+            w, x, y, z = (np.asarray(quat)[..., i] for i in range(4))
+            tilt = (np.arctan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)), np.arcsin(np.clip(2 * (w * y - z * x), -1, 1)))
+            for j, axis, g in self.upright:
+                t[..., j] = np.clip(self.default[j] - self.blend * tilt[axis] / g, self.lo[j], self.hi[j])
         return t
 
     def observation(self, omega, quat, cmd, q, dq, last_action, t):
@@ -106,7 +148,15 @@ REWARD_PRESETS = dict(default=(dict(), TRACK_SIGMA),
                       turn=(dict(forward=1.0, turn=1.0, track_ang=1.0, hip_pos=-0.3, smooth_yaw=1.0), 0.1),
                       # "turn_soft": fine-tuning a "turn" walker that falls more / over-turns: half the turn-progress
                       # pay, more hip penalty, twice the fall penalty
-                      turn_soft=(dict(forward=1.0, turn=0.5, track_ang=1.0, hip_pos=-0.5, fall=2.0, smooth_yaw=1.0), 0.1))
+                      turn_soft=(dict(forward=1.0, turn=0.5, track_ang=1.0, hip_pos=-0.5, fall=2.0, smooth_yaw=1.0), 0.1),
+                      # "human": walk like a person. Targets are the retargeted human walk plus the action (LocoSpec
+                      # human), imitate pays for staying on it, yaw_wobble charges the per-step twist of the pelvis;
+                      # gentler foot-clearance and hip-roll terms (people lift the foot ~5 cm and sway the hips);
+                      # forward progress counts double, so walking beats marching on the spot; a tilted pelvis costs
+                      # 5x more (the upper body stays vertical, as people hold it; the waist cancels what is left)
+                      human=(dict(forward=2.0, turn=0.5, track_ang=1.0, hip_pos=-0.2, fall=2.0, smooth_yaw=1.0, orientation=-5.0,
+                                  imitate=2.0, yaw_wobble=-0.3, feet_swing_height=-5.0), 0.1))
+IMITATE_SIGMA = 0.05  # rad^2: mean squared joint error that pays exp(-1) of imitate
 YAW_TAU = 0.4  # s, smoothing of the yaw rate for the "turn" preset and the turn stats
 
 
@@ -115,7 +165,7 @@ class LocoEnv:
 
     def __init__(self, rid, num_envs=512, threads=None, seed=0, episode_s=20.0, cmd_resample_s=10.0, device="cpu",
                  cmd_max=None, reward="default"):
-        self.spec = sp = LocoSpec(rid)
+        self.spec = sp = LocoSpec(rid, human=(reward == "human"))
         extra, self.track_sigma = REWARD_PRESETS[reward]
         self.reward_w = {**REWARD, **extra}
         self.smooth_yaw = bool(self.reward_w.pop("smooth_yaw", 0.0))
@@ -267,7 +317,9 @@ class LocoEnv:
         a = action.reshape(self.B, -1).cpu().numpy().astype(np.float64)
         self.last_action, self.action = self.action, np.clip(a, -1, 1)
         ctrl = np.zeros((self.B, 1, self.m.nu))
-        ctrl[:, 0, self.act_of_joint] = sp.targets(self.action)
+        phase = (self.t % sp.period) / sp.period
+        tgt = sp.targets(self.action, phase, self.cmd[:, 0], quat=self._split(self.state)[0][:, 3:7])
+        ctrl[:, 0, self.act_of_joint] = tgt
         out, sens = rollout.rollout(self.m, self.datas, self.state, ctrl, nstep=self.nstep, persistent_pool=True)
         self.state = out[:, -1].copy()
         sd = sens[:, -1]
@@ -303,7 +355,7 @@ class LocoEnv:
             track_ang=np.exp(-(cw - wz_r) ** 2 / 0.25),
             turn=np.where(np.abs(cw) > 0.1, np.clip(wz_r * np.sign(cw), 0, np.abs(cw)) / np.maximum(np.abs(cw), 0.1), 0.0),
             lin_vel_z=v_world[:, 2] ** 2, ang_vel_xy=(omega[:, :2] ** 2).sum(-1), orientation=(g[:, :2] ** 2).sum(-1),
-            base_height=(qpos[:, 2] - sp.home_z) ** 2,
+            base_height=(qpos[:, 2] - sp.stand_z) ** 2,
             dof_acc=(((dq - self.dq_prev) / sp.control_dt) ** 2).sum(-1),
             action_rate=((self.action - self.last_action) ** 2).sum(-1),
             dof_pos_limits=((sp.lo - q).clip(min=0) + (q - sp.hi).clip(min=0)).sum(-1),
@@ -312,8 +364,14 @@ class LocoEnv:
             contact=(contact == stance).sum(-1).astype(float),
             feet_swing_height=(((fh - 0.08) ** 2) * (~contact)).sum(-1),
             contact_no_vel=((fvel[..., :3] ** 2).sum(-1) * contact).sum(-1),
-            torques=(((sp.kp * (sp.targets(self.action) - q) - sp.kd * dq).clip(sp.tau_lo, sp.tau_hi)) ** 2).sum(-1),
+            torques=(((sp.kp * (tgt - q) - sp.kd * dq).clip(sp.tau_lo, sp.tau_hi)) ** 2).sum(-1),
+            yaw_wobble=(wz - self.wz_s) ** 2,
         )
+        if sp.gait is not None:
+            ref = sp.base((self.B,), ph, self.cmd[:, 0])[:, sp.act_idx]
+            # joint angles alone are matched just as well by marching on the spot: imitation pays only as much as the
+            # robot also moves at the commanded speed
+            terms["imitate"] = np.exp(-((q[:, sp.act_idx] - ref) ** 2).mean(-1) / IMITATE_SIGMA) * terms["track_lin"]
         rew = sum(R.get(k, 0.0) * v for k, v in terms.items()) * sp.control_dt
         self.dq_prev = dq
         fell = (qpos[:, 2] < 0.6 * sp.home_z) | (g[:, 2] > -0.5) | ~np.isfinite(qpos).all(-1)  # g_z = -1 upright

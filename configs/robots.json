@@ -10,6 +10,8 @@
   "cameras: sensor mounts on the robot, in the frame of `body` (MuJoCo body name of mjcf.visual): pos [m], pitch [deg,",
   "  down is negative], hfov [deg]. ee: end-effector bodies (left, right) for IK in the kitchen.",
   "locomotion: pretrained low-level walking policy, when the maker publishes one; otherwise train_loco.py trains one.",
+  "  vx_offset / turn_vx_min (optional, m/s): forward-command corrections for walkers that drift backwards at rest or",
+  "  when turning in place (worldsim/wbc/controllers.py ForwardGuard). Robots never walk backwards: agent.min_speed is 0.",
   "render (optional): rgba overrides the model's own link colours in Blender (dark parts stay dark)."
  ],
  "human": {
@@ -59,7 +61,7 @@
    "agent": {
     "radius": 0.22,
     "max_speed": 1.0,
-    "min_speed": -0.2,
+    "min_speed": 0.0,
     "accel": 1.2,
     "max_turn": 1.5,
     "turn_accel": 5.0,
@@ -158,7 +160,7 @@
    "agent": {
     "radius": 0.28,
     "max_speed": 1.2,
-    "min_speed": -0.2,
+    "min_speed": 0.0,
     "accel": 1.2,
     "max_turn": 1.5,
     "turn_accel": 5.0,
@@ -186,7 +188,8 @@
    "locomotion": {
     "type": "unitree_rl_gym",
     "policy": "deploy/pre_train/h1/motion.pt",
-    "config": "deploy/deploy_mujoco/configs/h1.yaml"
+    "config": "deploy/deploy_mujoco/configs/h1.yaml",
+    "vx_offset": 0.06
    }
   },
   "agibot_x1": {
@@ -221,7 +224,7 @@
    "agent": {
     "radius": 0.22,
     "max_speed": 0.5,
-    "min_speed": -0.2,
+    "min_speed": 0.0,
     "accel": 1.0,
     "max_turn": 1.0,
     "turn_accel": 4.0,
@@ -247,6 +250,7 @@
    },
    "locomotion": {
     "type": "train",
+    "turn_vx_min": 0.08,
     "note": "the published ONNX walker needs AgiBot's 66-step history and parallel-ankle filter; train_loco.py trains a MuJoCo-native one instead"
    },
    "render": {
@@ -287,7 +291,7 @@
    "agent": {
     "radius": 0.28,
     "max_speed": 0.6,
-    "min_speed": -0.2,
+    "min_speed": 0.0,
     "accel": 1.0,
     "max_turn": 1.0,
     "turn_accel": 5.0,
@@ -365,7 +369,7 @@
    "agent": {
     "radius": 0.27,
     "max_speed": 0.8,
-    "min_speed": -0.2,
+    "min_speed": 0.0,
     "accel": 1.0,
     "max_turn": 1.0,
     "turn_accel": 5.0,

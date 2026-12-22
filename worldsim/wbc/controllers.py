@@ -60,6 +60,43 @@ def yaw_of(q):
     return float(np.arctan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
 
 
+BACK_GAIN = 1.0  # m/s of extra forward command per m/s of backward drift
+BACK_TAU = 0.4                                             # s, smoothing of the measured forward speed
+
+
+class ForwardGuard:
+    """Keeps a walker from walking backwards (the world never commands it: robots' agent.min_speed is 0).
+
+    Walkers drift backwards when asked to stand or turn in place, and rebound backwards when they stop. Three
+    corrections to the forward command, from configs/robots.json locomotion: vx_offset is added to every command (a
+    walker that drifts back at rest); while turning (|wz| > 0.1 rad/s) the command is at least turn_vx_min (a walker
+    that backs up turning in place); and BACK_GAIN times the smoothed backward speed of the base is added back."""
+
+    def __init__(self, rid, slot, calibrated=True):
+        """calibrated: apply the robot's vx_offset / turn_vx_min (measured on its maker's or its earlier walker;
+        False for a human-gait walker, which gets only the feedback term)."""
+        loco = load_registry()[rid]["locomotion"]
+        self.offset, self.turn_min = float(loco.get("vx_offset", 0.0)), float(loco.get("turn_vx_min", 0.0))
+        if not calibrated:
+            self.offset = self.turn_min = 0.0
+        self.slot = slot
+        self.reset()
+
+    def reset(self):
+        self.fwd = 0.0
+
+    def __call__(self, d, cmd, dt):
+        """cmd (vx, vy, wz) -> the corrected command; call once per walker step, dt = time since the last call."""
+        q, v = d.qpos[self.slot.q0 + 3:self.slot.q0 + 7], d.qvel[self.slot.v0:self.slot.v0 + 2]
+        yw = yaw_of(q)
+        self.fwd += min(dt / BACK_TAU, 1.0) * (v[0] * np.cos(yw) + v[1] * np.sin(yw) - self.fwd)
+        vx, vy, wz = cmd
+        vx += self.offset + BACK_GAIN * max(-self.fwd, 0.0)
+        if abs(wz) > 0.1:
+            vx = max(vx, self.turn_min)
+        return (vx, vy, wz)
+
+
 class UnitreeRLGym:
     """unitree_rl_gym deploy_mujoco, step for step (observation layout, scales, PD gains, 0.8 s phase clock)."""
     period = 0.8
@@ -80,9 +117,11 @@ class UnitreeRLGym:
         from ..robots.model import RobotModel
         self.joint_names = RobotModel(rid, "physics").joint_names
         self.slot = RobotSlot(m, prefix, self.joint_names)
+        self.guard = ForwardGuard(rid, self.slot)
         self.reset()
 
     def reset(self):
+        self.guard.reset()
         self.action = np.zeros(self.n, dtype=np.float32)
         self.target = self.default.copy()
         self.obs = np.zeros(self.scales["num_obs"], dtype=np.float32)
@@ -102,7 +141,7 @@ class UnitreeRLGym:
             o = self.obs
             o[:3] = omega * c["ang_vel_scale"]
             o[3:6] = gravity_in_body(quat)
-            o[6:9] = np.asarray(cmd, dtype=np.float32) * np.asarray(c["cmd_scale"], dtype=np.float32)
+            o[6:9] = np.asarray(self.guard(d, cmd, self.decimation * m.opt.timestep), dtype=np.float32) * np.asarray(c["cmd_scale"], dtype=np.float32)
             o[9:9 + n] = (d.qpos[s.qadr] - self.default) * c["dof_pos_scale"]
             o[9 + n:9 + 2 * n] = d.qvel[s.dadr] * c["dof_vel_scale"]
             o[9 + 2 * n:9 + 3 * n] = self.action
@@ -143,10 +182,15 @@ class TrainedWalker:
         from .loco_env import LocoSpec
         path = path or os.path.join("runs", f"loco_{rid}", "walker.pt")
         from ..policy import ActorCritic
-        self.spec = LocoSpec(rid)
+        ck = torch.load(path, weights_only=False, map_location="cpu")
+        self.human = ck.get("reward") == "human"
+        self.spec = LocoSpec(rid, human=self.human)
+        if self.human:
+            self.spec.set_blend(ck.get("blend", 1.0))
         self.net = ActorCritic.from_checkpoint(path).eval()
         self.rid = rid
         self.slot = RobotSlot(m, prefix, self.spec.joint_names)
+        self.guard = ForwardGuard(rid, self.slot, calibrated=not self.human)
         self.decimation = int(round(self.spec.control_dt / m.opt.timestep))
         self.reset()
 
@@ -154,6 +198,7 @@ class TrainedWalker:
         place(d, self.slot, self.rid, self.spec.default, self.spec.joint_names, xy, yaw)
 
     def reset(self):
+        self.guard.reset()
         self.action = np.zeros(self.spec.act_dim, dtype=np.float32)
         self.target = self.spec.default.copy()
         self.k, self.t = 0, 0.0
@@ -162,10 +207,11 @@ class TrainedWalker:
         s, sp = self.slot, self.spec
         if self.k % self.decimation == 0:
             _, quat, _, omega = s.base(d)
-            o = sp.observation(omega, quat, cmd, d.qpos[s.qadr], d.qvel[s.dadr], self.action, self.t)
+            c = self.guard(d, cmd, self.decimation * m.opt.timestep)
+            o = sp.observation(omega, quat, c, d.qpos[s.qadr], d.qvel[s.dadr], self.action, self.t)
             a, _, _ = self.net.act(torch.as_tensor(o, dtype=torch.float32)[None], deterministic=True)
             self.action = a.numpy()[0]
-            self.target = sp.targets(self.action)
+            self.target = sp.targets(self.action, (self.t % sp.period) / sp.period, c[0], quat=quat)
         d.ctrl[s.act] = np.clip((self.target - d.qpos[s.qadr]) * sp.kp - d.qvel[s.dadr] * sp.kd, sp.tau_lo, sp.tau_hi)
         self.k += 1
         self.t += dt
@@ -178,6 +224,10 @@ class TrainedWalker:
 def make_controller(rid, m, prefix=""):
     """The best available walker for `rid`, or None (the robot is then driven kinematically)."""
     loco = load_registry()[rid]["locomotion"]
+    if loco.get("walker") == "human":   # human-gait walker from train_loco.py --reward human
+        path = os.path.join("runs", f"loco_{rid}_human", "walker.pt")
+        if os.path.exists(path):
+            return TrainedWalker(rid, m, prefix, path)
     if loco.get("type") == "unitree_rl_gym":
         return UnitreeRLGym(rid, m, prefix)
     path = os.path.join("runs", f"loco_{rid}", "walker.pt")
