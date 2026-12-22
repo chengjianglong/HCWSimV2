@@ -42,6 +42,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--log", action="append", required=True, help="path[:label]")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--dpi", type=int, default=150, help="e.g. 300 for a 4K video")
     a = ap.parse_args()
     runs = []
     for spec in a.log:
@@ -50,7 +51,7 @@ def main():
 
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 10, "axes.edgecolor": GRID,
                          "axes.labelcolor": INK2, "xtick.color": INK2, "ytick.color": INK2})
-    fig, axes = plt.subplots(2, 3, figsize=(12, 6.2), dpi=150, facecolor=SURFACE)
+    fig, axes = plt.subplots(2, 3, figsize=(12, 6.2), dpi=a.dpi, facecolor=SURFACE)
     for ax, (key, title, fmt) in zip(axes.flat, PANELS):
         ax.set_facecolor(SURFACE)
         ax.set_title(title, loc="left", color=INK, fontsize=11, pad=8)

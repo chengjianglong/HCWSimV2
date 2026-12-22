@@ -122,6 +122,12 @@ def main():
     ap.add_argument("--res", default="1280x720")
     ap.add_argument("--frames", type=int, help="max frames to render")
     ap.add_argument("--still", type=int, help="render only this frame to PNG")
+    ap.add_argument("--png-dir", help="render the frames as PNGs into this folder instead of a video, skipping frames "
+                                      "already there (resumable; e.g. for long 4K renders)")
+    ap.add_argument("--range", type=int, nargs=2, metavar=("FIRST", "LAST"),
+                    help="with --png-dir: render only frames FIRST..LAST (1-based), e.g. to split a clip across GPUs")
+    ap.add_argument("--tile", type=int, default=0, help="Cycles tile size in pixels (e.g. 1024 for 4K on a 6 GB GPU); "
+                                                       "also denoises on the CPU to keep GPU memory down")
     ap.add_argument("--no-goals", action="store_true")
     ap.add_argument("--humans", choices=["rocketbox", "mannequin"])
     ap.add_argument("--realism", choices=["auto", "photo", "procedural"], default="auto",
@@ -265,6 +271,11 @@ def main():
     scene.view_settings.view_transform = "AgX"
     if a.engine == "cycles":
         setup_gpu_cycles(scene, a.samples, a.device)
+        if a.tile:
+            scene.cycles.use_auto_tile = True
+            scene.cycles.tile_size = a.tile
+            scene.cycles.denoiser = "OPENIMAGEDENOISE"
+            scene.cycles.denoising_use_gpu = False
     else:
         scene.render.engine = "BLENDER_EEVEE_NEXT"
         scene.eevee.taa_render_samples = a.samples
@@ -279,6 +290,20 @@ def main():
         scene.render.filepath = os.path.splitext(out)[0] + f"_f{a.still}.png"
         bpy.ops.render.render(write_still=True)
         print(f"[render] still -> {scene.render.filepath}")
+        return
+    if a.png_dir:
+        os.makedirs(a.png_dir, exist_ok=True)
+        scene.render.image_settings.file_format = "PNG"
+        first, last = a.range or (scene.frame_start, scene.frame_end)
+        for f in range(max(first, scene.frame_start), min(last, scene.frame_end) + 1):
+            path = os.path.join(a.png_dir, f"{f:06d}.png")
+            if os.path.exists(path):
+                continue
+            scene.frame_set(f)
+            scene.render.filepath = path + ".tmp.png"
+            bpy.ops.render.render(write_still=True)
+            os.replace(path + ".tmp.png", path)  # only finished frames get the final name
+        print(f"[render] frames {first}..{last} -> {a.png_dir}")
         return
     scene.render.image_settings.file_format = "FFMPEG"
     scene.render.ffmpeg.format = "MPEG4"
