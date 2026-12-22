@@ -1,0 +1,24 @@
+{
+  "_doc": "Voice-over for scripts/make_demo_video.py, one entry per segment id. scripts/make_narration.py speaks it (Kokoro TTS); a segment lasts at least as long as its line plus a pause.",
+  "voice": "af_heart",
+  "speed": 1.0,
+  "lines": {
+    "title": "This is H C W Sim V2, a human-centric world simulation: digital humans and humanoid robots that learn to share one world.",
+    "cutaway": "Six digital humans and four humanoid robots share a house, a kitchen, a garden and a busy street. Nothing is scripted. Every person and every robot picks a goal, and plans its own route, through doors, the garden gate, and the crossing.",
+    "top": "The whole world comes from one config file: a living room, a kitchen built onto it, a fenced back garden, a front yard, and a two-lane street.",
+    "house": "With the roof off, you can see the kitchen, joined to the living room by an open door. The fridge, the stove, the counter and the island give people new goals, so they walk between the two rooms.",
+    "kitchen": "The same kitchen is the set for the egocentric chopping data you will see later.",
+    "street": "Cars follow each other, and stop for anyone in their lane. But a quarter of the drivers only notice people within seven metres, so people learn to look before they cross.",
+    "garden": "Out the back, there is a patio, a barbecue, garden beds, a bench and a shed, reached through the back door or the side gate.",
+    "aerial": "Routes come from a navigation grid on the GPU. Road cells cost four times as much, so people use the crossing.",
+    "robots": "The robots walk under full MuJoCo physics: a Unitree H1 on Unitree's own walking policy, and the others on walkers trained here. One policy steers people and robots alike. The robots always walk forwards, upright, with their arms swinging, the way people do.",
+    "loop": "All of it is learned. Eight agents train with PPO through self-play, and are benchmarked on fixed seeds. The weakest copy the strongest, an archive of elites supplies opponents and teachers, and the curriculum keeps adding people and cars.",
+    "chart": "In the full world, with six people and eight cars, agents reach ninety-nine point nine percent of their goals, and collisions fall from seven percent of steps to under one.",
+    "room": "Room mode renders photo-realistic Microsoft Rocketbox avatars, walking with motion-captured gaits.",
+    "ego_title": "The simulator also records egocentric training data for vision-language-action models.",
+    "ego0": "A woman slices an apple, while a body-worn rig films it: the head, the chest, both wrists, and three scene cameras, all in sync.",
+    "ego1": "Every frame logs the pose of both hands, the grip, and every camera's position and lens. Episodes export straight to LeRobot.",
+    "robot_ego": "A Unitree G1 does the same task, filmed by its own head camera, with its joint angles logged in every frame.",
+    "end": "H C W Sim V2 is open source, on GitHub."
+  }
+}

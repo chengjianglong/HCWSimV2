@@ -6,9 +6,17 @@ Inputs (made by scripts/make_demo_media.sh): renders/demo/{cutaway,house,kitchen
 renders/demo/top_f420.png, a room-mode render, docs/media/training.png, and one or more raw egocentric episodes
 (--ego, from blender/gen_ego_episodes.py). Title cards, captions, the self-improvement diagram and the multi-view
 egocentric mosaic are drawn with PIL; ffmpeg (imageio-ffmpeg) does the editing.
+
+--scale 3 lays the video out at 3840x2160 (graphics are drawn in 1280x720 coordinates, scaled). --narration DIR
+(scripts/make_narration.py) adds the voice-over: each segment lasts at least as long as its line plus a pause, and
+clips shorter than their segment hold their last frame. A clip with a `<clip>.offset` file next to it (seconds) starts
+that late in the rollout, e.g. a 4K render of only the frames the video uses.
 """
 import argparse
 import json
+import wave
+
+import numpy as np
 import os
 import subprocess
 import tempfile
@@ -18,7 +26,9 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FF = imageio_ffmpeg.get_ffmpeg_exe()
-W, H, FPS = 1280, 720, 30
+LW, LH, FPS = 1280, 720, 30   # layout coordinates; the video is K times larger (--scale)
+K = 1
+W, H = LW, LH
 NAVY, PAPER, ORANGE, MUTED, BLUE = (15, 26, 43), (246, 244, 238), (240, 138, 93), (201, 211, 224), (79, 134, 217)
 FONT_DIRS = ["/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/truetype/liberation2",
              "/usr/share/fonts/truetype/liberation"]
@@ -32,16 +42,41 @@ def font(name, size):
     return ImageFont.load_default()
 
 
-BOLD = lambda s: font("DejaVuSans-Bold.ttf", s)  # noqa: E731
-REG = lambda s: font("DejaVuSans.ttf", s)  # noqa: E731
-MONO = lambda s: font("DejaVuSansMono.ttf", s)  # noqa: E731
+BOLD = lambda s: font("DejaVuSans-Bold.ttf", s * K)  # noqa: E731
+REG = lambda s: font("DejaVuSans.ttf", s * K)  # noqa: E731
+MONO = lambda s: font("DejaVuSansMono.ttf", s * K)  # noqa: E731
+
+
+class Draw:
+    """ImageDraw in layout coordinates: positions, sizes and line widths are multiplied by K (fonts already are)."""
+
+    def __init__(self, im):
+        self.d = ImageDraw.Draw(im)
+
+    def textlength(self, t, font):
+        return self.d.textlength(t, font=font) / K
+
+    def text(self, xy, t, font, fill):
+        self.d.text((xy[0] * K, xy[1] * K), t, font=font, fill=fill)
+
+    def rounded_rectangle(self, box, r, width=1, **kw):
+        self.d.rounded_rectangle([c * K for c in box], r * K, width=width * K, **kw)
+
+    def rectangle(self, box, **kw):
+        self.d.rectangle([c * K for c in box], **kw)
+
+    def line(self, pts, fill, width=1):
+        self.d.line([c * K for c in pts], fill=fill, width=width * K)
+
+    def polygon(self, pts, fill):
+        self.d.polygon([(x * K, y * K) for x, y in pts], fill=fill)
 
 
 def wrap(draw, text, f, width):
     lines, cur = [], ""
     for w in text.split():
         t = (cur + " " + w).strip()
-        if draw.textlength(t, font=f) <= width:
+        if draw.textlength(t, f) <= width:
             cur = t
         else:
             lines.append(cur)
@@ -57,12 +92,12 @@ def run(args):
 def caption_png(path, label, text):
     """Lower-third: a translucent navy panel with an orange label and white text."""
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
+    d = Draw(im)
     fl, ft = MONO(18), BOLD(28)
     lines = wrap(d, text, ft, 1040)
-    tw = max(d.textlength(s, font=ft) for s in lines + [label.upper()])
+    tw = max(d.textlength(s, ft) for s in lines + [label.upper()])
     bw, bh = int(tw) + 64, 40 + 26 + 38 * len(lines)
-    x0, y0 = 40, H - 40 - bh
+    x0, y0 = 40, LH - 40 - bh
     d.rounded_rectangle([x0, y0, x0 + bw, y0 + bh], 14, fill=NAVY + (215,))
     d.rectangle([x0, y0 + 14, x0 + 5, y0 + bh - 14], fill=ORANGE + (255,))
     d.text((x0 + 32, y0 + 18), label.upper(), font=fl, fill=ORANGE + (255,))
@@ -74,6 +109,8 @@ def caption_png(path, label, text):
 def backdrop(src_video, t):
     """A darkened, blurred frame of a clip as a card background."""
     tmp = tempfile.mktemp(suffix=".png")
+    if os.path.exists(src_video + ".offset"):  # a render that starts later in the rollout
+        t = max(t - float(open(src_video + ".offset").read()), 0.0)
     run(["-ss", str(t), "-i", src_video, "-frames:v", "1", "-vf", f"scale={W}:{H}", tmp])
     im = Image.open(tmp).convert("RGB").filter(ImageFilter.GaussianBlur(10))
     os.remove(tmp)
@@ -82,7 +119,7 @@ def backdrop(src_video, t):
 
 def title_card(path, bg, eyebrow, title, sub, foot=None):
     im = bg.copy()
-    d = ImageDraw.Draw(im)
+    d = Draw(im)
     x, y = 96, 200
     d.text((x, y), eyebrow.upper(), font=MONO(22), fill=ORANGE)
     y += 52
@@ -94,14 +131,14 @@ def title_card(path, bg, eyebrow, title, sub, foot=None):
         d.text((x, y), s, font=REG(30), fill=MUTED)
         y += 44
     if foot:
-        d.text((x, H - 84), foot, font=MONO(22), fill=(138, 151, 171))
+        d.text((x, LH - 84), foot, font=MONO(22), fill=(138, 151, 171))
     im.save(path)
 
 
 def loop_card(path):
     """The recursive self-improvement loop, as on the slides."""
     im = Image.new("RGB", (W, H), NAVY)
-    d = ImageDraw.Draw(im)
+    d = Draw(im)
     d.text((80, 56), "HOW IT LEARNS", font=MONO(22), fill=ORANGE)
     d.text((80, 92), "Recursive self-improvement", font=BOLD(52), fill=PAPER)
     boxes = [("1 · Train", "8 members × PPO, self-play"), ("2 · Evaluate", "fixed-seed benchmark"),
@@ -138,8 +175,8 @@ def loop_card(path):
 def chart_card(path, png):
     im = Image.new("RGB", (W, H), (252, 252, 251))
     ch = Image.open(png).convert("RGB")
-    ch.thumbnail((1080, 540), Image.LANCZOS)
-    im.paste(ch, ((W - ch.width) // 2, 12))
+    ch.thumbnail((1080 * K, 540 * K), Image.LANCZOS)
+    im.paste(ch, ((W - ch.width) // 2, 12 * K))
     im.save(path)
 
 
@@ -148,7 +185,7 @@ EGO_NAMES = {"head": "head (glasses)", "chest": "chest", "left_wrist": "left wri
 
 
 def ego_mosaic(ep_dir, out):
-    """One raw egocentric episode as a 1280x720 clip: the head view large, the other six views in a 3x2 grid."""
+    """One raw egocentric episode as a clip: the head view large, the other six views in a 3x2 grid."""
     m = json.load(open(os.path.join(ep_dir, "episode.json")))
     others = [v for v in m["views"] if v != "head"][:6]
     big, small, gap, x0, y0 = 512, 200, 8, 64, 150
@@ -159,17 +196,17 @@ def ego_mosaic(ep_dir, out):
           f"{'in the whole house' if m.get('scene') == 'house' else 'standalone kitchen'}"
     for i in range(m["n_frames"]):
         im = Image.new("RGB", (W, H), NAVY)
-        d = ImageDraw.Draw(im)
+        d = Draw(im)
         d.text((x0, 36), "EGOCENTRIC KITCHEN · 7 SYNCHRONISED CAMERAS", font=MONO(20), fill=ORANGE)
         d.text((x0, 66), f"\u201c{m['instruction']}\u201d", font=BOLD(34), fill=PAPER)
         d.text((x0, 112), sub, font=REG(20), fill=MUTED)
-        tile = lambda v, r: Image.open(os.path.join(ep_dir, v, f"{i:06d}.png")).convert("RGB").resize((r, r), Image.LANCZOS)  # noqa: E731
-        im.paste(tile("head", big), (x0, y0 + 26))
+        tile = lambda v, r: Image.open(os.path.join(ep_dir, v, f"{i:06d}.png")).convert("RGB").resize((r * K, r * K), Image.LANCZOS)  # noqa: E731
+        im.paste(tile("head", big), (x0 * K, (y0 + 26) * K))
         d.text((x0, y0), EGO_NAMES["head"], font=MONO(18), fill=MUTED)
         for k, v in enumerate(others):
             x, y = xs + (k % 3) * (small + gap), y0 + (k // 3) * (small + 34)
             d.text((x, y), EGO_NAMES.get(v, v), font=MONO(18), fill=MUTED)
-            im.paste(tile(v, small), (x, y + 26))
+            im.paste(tile(v, small), (x * K, (y + 26) * K))
         fr = m["frames"][i]
         yb = y0 + 2 * (small + 34) + 6
         d.text((xs, yb), f"t = {i / m['fps']:4.1f} s   phase: {fr['phase']}", font=MONO(20), fill=PAPER)
@@ -182,13 +219,38 @@ def ego_mosaic(ep_dir, out):
 
 
 # ----------------------------------------------------------------------------------------- editing
+LEAD, TAIL, SR = 0.6, 0.9, 48000   # voice starts LEAD s into its segment and ends at least TAIL s before the next
+
+
+def voice_over(folder, timeline, out):
+    """One mono 48 kHz track: each segment's line (folder/<id>.wav) placed LEAD s into it, silence elsewhere."""
+    total = int(round(sum(d for _, d in timeline) * SR))
+    track, t = np.zeros(total, np.float32), 0.0
+    for sid, dur in timeline:
+        path = os.path.join(folder, sid + ".wav")
+        if os.path.exists(path):
+            with wave.open(path) as w:
+                x = np.frombuffer(w.readframes(w.getnframes()), np.int16 if w.getsampwidth() == 2 else np.int32)
+                x = x.astype(np.float32) / np.iinfo(x.dtype).max
+                sr = w.getframerate()
+            x = np.interp(np.arange(int(len(x) * SR / sr)) * sr / SR, np.arange(len(x)), x)  # resample to SR
+            i = int(round((t + LEAD) * SR))
+            track[i:i + len(x)] += x[:max(total - i, 0)]
+        t += dur
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes((np.clip(track, -1, 1) * 32767).astype(np.int16).tobytes())
+
 def segment(out, src, dur, captions=(), start=0.0, still=False, zoom=False, pad=False):
     """One normalised 1280x720/30fps segment with timed captions and fades from/to black."""
     args = (["-loop", "1", "-t", str(dur), "-i", src] if still else ["-ss", str(start), "-t", str(dur), "-i", src])
-    base = f"scale={W}:{H}:flags=lanczos,setsar=1,fps={FPS}"
+    hold = "" if still else f",tpad=stop_mode=clone:stop_duration={dur}"  # clips shorter than the segment hold
+    base = f"scale={W}:{H}:flags=lanczos,setsar=1,fps={FPS}{hold}"
     if pad:  # keep the clip's aspect ratio on a navy frame
         base = (f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags=lanczos,"
-                f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0x0f1a2b,setsar=1,fps={FPS}")
+                f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0x0f1a2b,setsar=1,fps={FPS}{hold}")
     if zoom:
         n = int(dur * FPS)
         base = (f"scale={2 * W}:{2 * H},zoompan=z='min(1+0.10*on/{n},1.10)':x='iw/2-(iw/zoom/2)':"
@@ -197,6 +259,7 @@ def segment(out, src, dur, captions=(), start=0.0, still=False, zoom=False, pad=
     for i, (png, t0, t1) in enumerate(captions):
         args += ["-loop", "1", "-t", str(dur), "-i", png]
         k = i + 1
+        t0, t1 = round(t0, 2), round(t1, 2)
         chain.append(f"[{k}:v]format=rgba,fade=t=in:st={t0}:d=0.4:alpha=1,fade=t=out:st={t1 - 0.4}:d=0.4:alpha=1[c{k}]")
         chain.append(f"[{last}][c{k}]overlay=0:0:enable='between(t,{t0},{t1})'[v{k}]")
         last = f"v{k}"
@@ -214,7 +277,13 @@ def main():
     ap.add_argument("--robots", help="follow-camera clip of the robots walking under physics (renders/robots/world.mp4)")
     ap.add_argument("--robot-ego", help="a robot doing the kitchen task (renders/robots/kitchen_g1.mp4)")
     ap.add_argument("--out", default=os.path.join(ROOT, "docs", "media", "demo.mp4"))
+    ap.add_argument("--scale", type=int, default=1, help="3: a 3840x2160 video (default 1: 1280x720)")
+    ap.add_argument("--narration", help="voice-over folder from scripts/make_narration.py (<id>.wav, durations.json)")
+    ap.add_argument("--crf", type=int, default=21)
     a = ap.parse_args()
+    global K, W, H
+    K, W, H = a.scale, LW * a.scale, LH * a.scale
+    speech = json.load(open(os.path.join(a.narration, "durations.json"))) if a.narration else {}
     v = lambda n: os.path.join(a.demo, n)  # noqa: E731
     tmp = tempfile.mkdtemp(prefix="demo_video_")
     p = lambda n: os.path.join(tmp, n)  # noqa: E731
@@ -244,51 +313,62 @@ def main():
                "Digital humans and humanoid robots that learn to share a house, a garden and a busy street",
                "PPO + recursive self-improvement · PyTorch · Blender 4.2")
     title_card(p("end.png"), bg, "Open source on GitHub", "Human-Centric World Simulation",
-               "github.com/chengjianglong/human-centric-world-simulation",
+               "github.com/chengjianglong/HCWSimV2",
                "PyTorch · Blender 4.2 · 2× RTX A2000")
     loop_card(p("loop.png"))
     chart_card(p("chart.png"), a.chart)
 
-    segs = [
-        (p("title.png"), 5, [], dict(still=True, zoom=True)),
-        (v("cutaway.mp4"), 12, [("c1", 0.5, 6.0), ("c2", 6.0, 11.6)], dict(start=0.5)),
-        (v("top_f420.png"), 7, [("c4", 0.8, 6.6)], dict(still=True, zoom=True)),
-        (v("house.mp4"), 12, [("c11", 0.5, 6.0), ("c12", 6.0, 11.6)], dict(start=3)),
-        (v("kitchen.mp4"), 7, [("c13", 0.5, 6.6)], dict(start=9)),
-        (v("street.mp4"), 9, [("c5", 0.5, 4.6), ("c6", 4.6, 8.6)], dict(start=0.5)),
-        (v("garden.mp4"), 7, [("c7", 0.5, 6.6)], dict(start=0.3)),
-        (v("aerial.mp4"), 7, [("c8", 0.5, 6.6)], dict(start=0.3)),
-        *([(a.robots, 11, [("c14", 0.5, 5.6), ("c15", 5.6, 10.6)], dict(start=0.5))] if a.robots else []),
-        (p("loop.png"), 8, [], dict(still=True)),
-        (p("chart.png"), 7, [("c9", 0.6, 6.6)], dict(still=True)),
-        (a.room, 9, [("c10", 0.5, 8.6)], dict(start=2)),
+    segs = [  # (id, source, seconds, captions, options)
+        ("title", p("title.png"), 5, [], dict(still=True, zoom=True)),
+        ("cutaway", v("cutaway.mp4"), 12, [("c1", 0.5, 6.0), ("c2", 6.0, 11.6)], dict(start=0.5)),
+        ("top", v("top_f420.png"), 7, [("c4", 0.8, 6.6)], dict(still=True, zoom=True)),
+        ("house", v("house.mp4"), 12, [("c11", 0.5, 6.0), ("c12", 6.0, 11.6)], dict(start=3)),
+        ("kitchen", v("kitchen.mp4"), 7, [("c13", 0.5, 6.6)], dict(start=9)),
+        ("street", v("street.mp4"), 9, [("c5", 0.5, 4.6), ("c6", 4.6, 8.6)], dict(start=0.5)),
+        ("garden", v("garden.mp4"), 7, [("c7", 0.5, 6.6)], dict(start=0.3)),
+        ("aerial", v("aerial.mp4"), 7, [("c8", 0.5, 6.6)], dict(start=0.3)),
+        *([("robots", a.robots, 11, [("c14", 0.5, 5.6), ("c15", 5.6, 10.6)], dict(start=0.5))] if a.robots else []),
+        ("loop", p("loop.png"), 8, [], dict(still=True)),
+        ("chart", p("chart.png"), 7, [("c9", 0.6, 6.6)], dict(still=True)),
+        ("room", a.room, 9, [("c10", 0.5, 8.6)], dict(start=2)),
     ]
     if a.ego:
         title_card(p("ego_title.png"), backdrop(v("kitchen.mp4"), 12), "Egocentric data for VLA training",
                    "A woman chops an apple; a body-worn rig films it",
                    "Head, chest and both wrists, plus three scene cameras. Exported to LeRobot v2 and vla-qwen.",
                    "blender/gen_ego_episodes.py · --scene house")
-        segs.append((p("ego_title.png"), 5, [], dict(still=True, zoom=True)))
+        segs.append(("ego_title", p("ego_title.png"), 5, [], dict(still=True, zoom=True)))
         for j, ep in enumerate(a.ego):
             clip = p(f"ego{j}.mp4")
             dur = ego_mosaic(ep, clip)
-            segs.append((clip, round(dur, 1), [], {}))
+            segs.append((f"ego{j}", clip, round(dur, 1), [], {}))
     if a.robot_ego:
-        segs.append((a.robot_ego, 8, [("c16", 0.5, 7.6)], dict(pad=True)))
-    segs.append((p("end.png"), 6, [], dict(still=True, zoom=True)))
-    parts = []
-    for i, (src, dur, caps, kw) in enumerate(segs):
+        segs.append(("robot_ego", a.robot_ego, 8, [("c16", 0.5, 7.6)], dict(pad=True)))
+    segs.append(("end", p("end.png"), 6, [], dict(still=True, zoom=True)))
+    parts, timeline = [], []
+    for i, (sid, src, dur0, caps, kw) in enumerate(segs):
         out = p(f"seg{i:02d}.mp4")
-        segment(out, src, dur, [(p(c + ".png"), t0, t1) for c, t0, t1 in caps], **kw)
+        dur = round(max(dur0, speech[sid] + LEAD + TAIL), 2) if sid in speech else dur0
+        f = dur / dur0                                     # captions stretch with the segment
+        if os.path.exists(src + ".offset"):                # a render that starts later in the rollout
+            kw = dict(kw, start=round(kw.get("start", 0.0) - float(open(src + ".offset").read()), 3))
+        segment(out, src, dur, [(p(c + ".png"), t0 * f, t1 * f) for c, t0, t1 in caps], **kw)
         parts.append(out)
-        print(f"[video] segment {i + 1}/{len(segs)} ({dur}s) <- {os.path.basename(src)}")
+        timeline.append((sid, dur))
+        print(f"[video] segment {i + 1}/{len(segs)} {sid} ({dur}s) <- {os.path.basename(src)}")
     lst = p("list.txt")
     with open(lst, "w") as f:
         f.writelines(f"file '{x}'\n" for x in parts)
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
-    run(["-f", "concat", "-safe", "0", "-i", lst, "-c:v", "libx264", "-crf", "21", "-preset", "slow",
-         "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", a.out])
-    print(f"[video] {sum(s[1] for s in segs)} s -> {a.out} ({os.path.getsize(a.out) / 1e6:.1f} MB); frames in {tmp}")
+    audio = []
+    if a.narration:
+        wav = p("narration.wav")
+        voice_over(a.narration, timeline, wav)
+        audio = ["-i", wav, "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k", "-shortest"]
+    run(["-f", "concat", "-safe", "0", "-i", lst, *audio, "-c:v", "libx264", "-crf", str(a.crf), "-preset", "slow",
+         "-pix_fmt", "yuv420p", "-movflags", "+faststart", *([] if audio else ["-an"]), a.out])
+    print(f"[video] {sum(t[1] for t in timeline):.1f} s, {W}x{H}{', narrated' if audio else ''} -> {a.out} "
+          f"({os.path.getsize(a.out) / 1e6:.1f} MB); frames in {tmp}")
 
 
 if __name__ == "__main__":

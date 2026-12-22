@@ -6,7 +6,8 @@
   <br>
   <sub>Six people and four humanoid robots, all steered by one learned policy, share a house with a kitchen, a garden
   and a street with eight cars. They go through the doors and the garden gate and cross at the zebra crossing, and
-  the cars brake for them. The robots (white and grey) walk under MuJoCo physics. The view then moves in on the
+  the cars brake for them. The robots (white and grey) walk under MuJoCo physics, upper body upright and arms swinging
+  like a person's. The view then moves in on the
   kitchen, where people come through the open door from the living room. Roof cut away; photo-real scene (scanned
   materials, real trees and grass, HDRI sky) path-traced in Blender Cycles.
   Full videos: <a href="docs/media/world_cutaway.mp4">whole lot</a> · <a href="docs/media/world_house.mp4">house and kitchen</a></sub>
@@ -16,7 +17,8 @@
   <a href="docs/media/demo.mp4"><img src="docs/media/demo_thumb.jpg" width="560"
      alt="Project demo video: the roof-off house with people walking from the living room into the kitchen"></a>
   <br><b>▶ <a href="docs/media/demo.mp4">Watch the 2-minute project demo</a></b>
-  (the world and its kitchen, the robots, the training loop, the results and the egocentric camera data, with captions)</p>
+  (the world and its kitchen, the robots, the training loop, the results and the egocentric camera data, with captions).
+  A narrated 4K cut is made by <code>scripts/make_demo_4k.sh</code>; see <a href="#demos">Demos</a>.</p>
 
 Digital humans and humanoid robots share a 3D world built in Blender: a furnished house with a kitchen joined to
 the living room by an open door, its back garden, the front yard, and a street with moving cars, a zebra crossing
@@ -43,10 +45,12 @@ Results are rendered as videos or saved as `.blend` and `.bvh` files.
 ## Demos
 All clips are rollouts from trained checkpoints (no scripted paths): every person and robot picks its own next goal,
 plans a route and walks it. The people's motion-captured gait is time-scaled to the learned speed; the robots replay
-the joint angles their walkers produced in MuJoCo. Click a title for the full-length MP4.
+the leg and base motion their walkers produced in MuJoCo, with the upper body carried as people carry it (chest
+vertical, arms swinging opposite the legs, head steady; see [Physics](#physics-robots-walking-in-mujoco)).
+Click a title for the full-length MP4.
 The world clips are one 25 s rollout of `runs/world_robots_fwd/best.pt` seen from six cameras: 6 people, 8 cars and
 4 robots (an AgiBot X1, a Unitree H1 and the Figure 02 and Optimus stand-ins). Robots only walk forwards. No robot
-fell, and a robot touched a person in 20 of 500 steps.
+fell, and a robot touched a person in 18 of 500 steps.
 The [project demo](docs/media/demo.mp4) (about 2 min, captioned) strings these clips together with the top-down map,
 the self-improvement loop, the training results, two multi-view egocentric chopping episodes and a robot doing the same task.
 
@@ -55,14 +59,14 @@ the self-improvement loop, the training results, two multi-view egocentric chopp
 | <img src="docs/media/world_house.gif" width="400" alt="Roof-off view from the east: people walk from the living room through the open door into the kitchen"> | <img src="docs/media/world_kitchen_inside.gif" width="400" alt="Corner camera inside the kitchen: people come in through the door from the living room, where a robot walks past"> |
 | The kitchen is built onto the house; people walk through the open door to the fridge, the stove, the counter and the island. | A corner camera under the kitchen ceiling, facing the door to the living room, where a robot passes. The same kitchen is the set for the egocentric data. |
 | [**Street crossing**](docs/media/world_street.mp4) | [**Back garden**](docs/media/world_garden.mp4) |
-| <img src="docs/media/world_street.gif" width="400" alt="A person and a white humanoid robot crossing the street at the zebra crossing between cars"> | <img src="docs/media/world_garden.gif" width="400" alt="People walking between the patio and the beds in the back garden while a white humanoid robot walks past a planter"> |
-| A person and the Optimus stand-in use the zebra crossing; attentive drivers brake and wait (IDM car-following with pedestrian yielding). | Patio, vegetable and flower beds, bench and shed, with the Figure 02 stand-in walking among the people. The side gate links the garden to the street. |
+| <img src="docs/media/world_street.gif" width="400" alt="Street view from the bus stop: people on the far sidewalk by the zebra crossing, a yellow car passing and a white humanoid robot on the near sidewalk"> | <img src="docs/media/world_garden.gif" width="400" alt="People walking between the patio and the beds in the back garden while a white humanoid robot walks past the raised beds toward the house"> |
+| From the bus stop: people on the far sidewalk by the zebra crossing, cars following each other and stopping for people in their lane (IDM car-following with pedestrian yielding), and the Optimus stand-in coming in from the street side toward the front path. | Patio, vegetable and flower beds, bench and shed. The Figure 02 stand-in walks from the back of the garden past the beds toward the house, among the people. The side gate links the garden to the street. |
 | [**Aerial view**](docs/media/world_aerial.mp4) | [**Room mode** (Cycles)](docs/media/room_corner.mp4) |
 | <img src="docs/media/world_aerial.gif" width="400" alt="Aerial view of the whole lot and street with traffic, people and robots"> | <img src="docs/media/room.gif" width="400" alt="Three Rocketbox avatars walking between furniture in the living room"> |
 | The whole lot: the house and its kitchen, fenced garden, front yard, sidewalks, two-lane street and bus stop. | The original living-room task (people only) with photo-realistic Microsoft Rocketbox avatars, path-traced in Cycles. |
 | [**Robots up close**](docs/media/robots_world.mp4) | [**A robot chops the apple**](docs/media/robots_kitchen.mp4) |
-| <img src="docs/media/robots_world.gif" width="400" alt="Follow camera on a white humanoid robot walking up the front path while a black Unitree H1 heads off by the side gate, then into the living room, where two more robots and three people are"> | <img src="docs/media/robots_kitchen.gif" width="400" alt="Unitree G1 chopping an apple, head camera and scene camera"> |
-| A follow camera on the Optimus stand-in, walking in MuJoCo: up the front path, as a Unitree H1 heads for the side path, and into the living room, to the AgiBot X1, the Figure 02 stand-in and three people. See [Humanoid robots](#humanoid-robots). | The kitchen task done by a Unitree G1, from its head camera and a scene camera; arms by MuJoCo IK. |
+| <img src="docs/media/robots_world.gif" width="400" alt="Follow camera on a white humanoid robot walking up the front path behind another robot, with a person following, then into the living room, where more robots and people are"> | <img src="docs/media/robots_kitchen.gif" width="400" alt="Unitree G1 chopping an apple, head camera and scene camera"> |
+| A follow camera on the Optimus stand-in, walking in MuJoCo: up the front path behind the AgiBot X1, with a person following, and through the front door into the living room, where the Figure 02 stand-in and people are. See [Humanoid robots](#humanoid-robots). | The kitchen task done by a Unitree G1, from its head camera and a scene camera; arms by MuJoCo IK. |
 
 <p align="center">
   <img src="docs/media/world_top.jpg" width="760" alt="Top-down orthographic map of the world">
@@ -75,6 +79,18 @@ By default the world rollout has 6 people and 4 robots under physics (`ROBOTS=0`
 already exist in `renders/demo` are skipped. It renders the photo-real scenes with Cycles, in about 2 h on the two
 GPUs; `DEVICE=cpu scripts/make_demo_media.sh` renders on the CPU instead
 (about 5 h on a 20-thread Xeon, ~8 GB RAM), e.g. while the GPUs are busy training. To re-cut only the video from existing renders, run `scripts/make_demo_video.py`.
+
+**Narrated 4K demo.** `scripts/make_demo_4k.sh` re-renders the same rollouts at 3840×2160 and cuts a ~3 min video
+with a voice-over (`renders/demo4k/demo_4k.mp4`; too large for git, so publish it as a release asset or on a video
+site):
+- the voice-over is spoken from `scripts/demo_narration.json` by `scripts/make_narration.py` with
+  [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0, in its own venv `tools/tts_venv`; setup in the
+  script's docstring). Each segment lasts as long as its line, and the frames rendered follow from that;
+- only the frames the video shows are rendered, into resumable PNG folders (`render_rollout.py --png-dir --range`),
+  in 1024 px tiles with CPU denoising (`--tile 1024`) so 4K fits a 6 GB GPU. A render that crashes is retried;
+- `make_demo_video.py --scale 3 --narration DIR` lays out the titles, captions and charts at 4K and adds the voice.
+
+About 55 s a frame on the two RTX A2000s, ~1.5 days in all.
 
 ## Overview
 There are two modes, each with its own spec and training config:
@@ -155,9 +171,9 @@ The world wraps the room in its surroundings. Coordinates continue from the room
 is the living room's inside south-west corner, the street is to the south (−y), and the garden is to the north (+y).
 
 <p align="center">
-  <img src="docs/media/world_kitchen.jpg" width="640" alt="The house from the east with its roof off: a person in the kitchen in front, and the open door into the living room">
-  <br><sub>The house with its roof off, seen from the east, during a rollout. The kitchen is in front, and the open
-  door in its west wall leads into the living room.</sub>
+  <img src="docs/media/world_kitchen.jpg" width="640" alt="The house with its roof off: the kitchen in front, the living room behind it, and people on the garden patio">
+  <br><sub>The house with its roof off during a rollout. The kitchen is in front, the open door in its west wall
+  leads into the living room, and people are out on the garden patio.</sub>
 </p>
 
 - **House**: the room's walls become solid colliders. The **front door** (south) and the **patio door**
@@ -499,12 +515,13 @@ and both stand-ins: no falls, speed tracked to 0.09 m/s and turn rate to 0.44 ra
 single samples; the kinematic benchmark above is the measured one.
 
 <p align="center">
-  <a href="docs/media/robots_world.mp4"><img src="docs/media/robots_world.gif" width="640" alt="Follow camera on the Optimus stand-in entering the living room, where an AgiBot X1, the Figure 02 stand-in and three people are"></a>
+  <a href="docs/media/robots_world.mp4"><img src="docs/media/robots_world.gif" width="640" alt="Follow camera on the Optimus stand-in walking up the front path behind the AgiBot X1 and into the living room, where the Figure 02 stand-in and people are"></a>
   <br><sub>Four robots walking in MuJoCo among 6 people, steered by the forward-only humans + robots policy
   (<code>runs/world_robots_fwd/best.pt</code>): the last 12 s of the seed-7 rollout behind the <a href="#demos">world clips</a>.
-  The camera follows the Optimus stand-in from the sidewalk up the front path, while a Unitree H1 (black, on Unitree's own
-  walking policy) heads off by the side gate, and through the front door into the living room, where the AgiBot X1 and the Figure 02 stand-in are
-  with three people (roof hidden). The stand-ins and X1 walk on the walkers trained here. No falls in the 25 s rollout;
+  The camera follows the Optimus stand-in from the sidewalk up the front path, just behind the AgiBot X1 and with a
+  person following, and through the front door into the living room, where the Figure 02 stand-in and people are (roof
+  hidden). Meanwhile the Unitree H1 (black, on Unitree's own walking policy) walks up the west side of the house to the garden; the
+  stand-ins and X1 walk on the walkers trained here. No falls in the 25 s rollout;
   a robot touched a person in 18 of 500 steps. The renderer replays the recorded leg angles with the upper body held
   upright and the arms swinging (Cycles, photo-asset world, goal markers hidden). <a href="docs/media/robots_world.mp4">MP4</a></sub>
 </p>
@@ -555,7 +572,7 @@ tools/blender/blender -b -P scripts/export_usd.py -- --scene world --out export/
   <img src="docs/media/ego_views.jpg" width="860" alt="Seven synchronized camera views of a woman chopping an apple: head, chest, both wrists and three scene cameras">
   <br><sub>Two episodes rendered in the house (`--scene house`), three moments each, all seven cameras. Every frame comes with both hands' 6-DoF poses, the grip
   state and every camera's intrinsics and pose. <a href="docs/media/ego_views.gif">Animated version</a> ·
-  all seven views as video in the <a href="docs/media/demo.mp4">project demo</a> (from 1:40)</sub>
+  all seven views as video in the <a href="docs/media/demo.mp4">project demo</a> (from 1:46)</sub>
 </p>
 
 A woman chops an apple on a cutting board in a procedurally built kitchen, and a body-worn camera rig films it:
@@ -746,13 +763,15 @@ blender/   build_room.py, build_world.py, build_kitchen.py, build_human.py, rock
            robots.py (robots from their export), chop_robot.py (a robot does the chopping task)
 worldsim/  room_spec, world_spec, layout, nav, traffic, sensors, env, gait, skeleton, policy, ppo, pbt, selfplay, distill, export,
            ego (egocentric state/action maths), sensor (simulated real cameras),
-           robots/ (registry, MuJoCo models + IK, Blender export, gait library, kitchen IK trajectories),
+           robots/ (registry, MuJoCo models + IK, Blender export, gait library, kitchen IK trajectories,
+                    upper_body: rendered human upper body, human_gait: retargeted human walking reference),
            wbc/ (MuJoCo scene, walkers, closed-loop runner, walker training env)
 tests/     test_room.py (room, PPO, PBT, export), test_world.py (routes, crossing, traffic, car hits, world export),
            test_ego.py (kitchen spec, ego state/actions, LeRobot and vla-qwen exports),
            test_realism.py (asset manifest, camera sensor geometry, gap metric),
            test_robots.py (registry, models, IK, robot-aware env, warm start, physics scene, walkers, MJCF export)
 scripts/   install_blender.sh, fetch_rocketbox.py, make_demo_media.sh (README media), make_demo_video.py (demo.mp4), plot_training.py,
+           make_demo_4k.sh + make_narration.py + demo_narration.json (narrated 4K demo),
            gen_ego_data.sh, ego_to_lerobot.py, ego_to_vlaqwen.py, ego_preview.py,
            fetch_assets.py (CC0 photo assets), sim2real_metric.py (KID/FID against real frames),
            fetch_robots.py, gen_approx_humanoid.py (robot stand-ins), export_mjcf.py, export_usd.py, make_robot_media.sh (robot media),
