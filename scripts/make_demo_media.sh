@@ -83,16 +83,19 @@ for ep in 3 12; do
 done
 
 # --- captioned demo video (uses the renders above, training.png and, if rendered, scripts/make_robot_media.sh's clips) ---
+# docs/media/demo.mp4 is the narrated cut from scripts/make_demo_4k.sh; this silent 720p cut goes to renders/demo instead
+# unless NARRATED=0.
+DEMO=$OUT; [ "${NARRATED:-1}" = 1 ] && [ -f renders/demo4k/demo_4k.mp4 ] && DEMO=$TMP
 $PY scripts/make_demo_video.py --demo $TMP --room $TMP/room.mp4 --ego $TMP/ego/episode_000003 $TMP/ego/episode_000012 \
   $([ -f renders/robots/world.mp4 ] && echo --robots renders/robots/world.mp4) \
-  $([ -f renders/robots/kitchen_g1.mp4 ] && echo --robot-ego renders/robots/kitchen_g1.mp4) --out $OUT/demo.mp4
+  $([ -f renders/robots/kitchen_g1.mp4 ] && echo --robot-ego renders/robots/kitchen_g1.mp4) --out $DEMO/demo.mp4
 $PY -c "
 from PIL import Image, ImageDraw
 import subprocess, imageio_ffmpeg
-subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-v', 'error', '-y', '-ss', '29', '-i', '$OUT/demo.mp4', '-frames:v', '1', '$TMP/thumb.png'], check=True)
+subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-v', 'error', '-y', '-ss', '29', '-i', '$DEMO/demo.mp4', '-frames:v', '1', '$TMP/thumb.png'], check=True)
 im = Image.open('$TMP/thumb.png').convert('RGBA'); W, H = im.size
 ov = Image.new('RGBA', im.size, (0, 0, 0, 0)); d = ImageDraw.Draw(ov); cx, cy, r = W // 2, H // 2 - 40, 70
 d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(15, 26, 43, 200))
 d.polygon([(cx - 22, cy - 36), (cx - 22, cy + 36), (cx + 40, cy)], fill=(246, 244, 238, 255))
-Image.alpha_composite(im, ov).convert('RGB').resize((960, 540), Image.LANCZOS).save('$OUT/demo_thumb.jpg', quality=88)"
+Image.alpha_composite(im, ov).convert('RGB').resize((960, 540), Image.LANCZOS).save('$DEMO/demo_thumb.jpg', quality=88)"
 ls -lh $OUT
