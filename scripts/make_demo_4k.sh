@@ -86,4 +86,16 @@ $PY scripts/plot_training.py --log "runs/main.log:Room mode" --log "runs/world.l
 $PY scripts/make_demo_video.py --scale 3 --crf 18 --narration $O/narration --demo $O --room $O/room.mp4 \
   --chart $O/training.png --ego $O/ego/episode_000003 $O/ego/episode_000012 --robots $O/robots.mp4 \
   --robot-ego $O/kitchen_g1.mp4 --out $O/demo_4k.mp4
+# 720p copy for the README (docs/media/demo.mp4, ~30 MB) and its thumbnail (the top-down map at 29 s)
+FF=$($PY -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())")
+"$FF" -v error -y -i $O/demo_4k.mp4 -vf "scale=1280:720:flags=lanczos" -c:v libx264 -crf 23 -preset slow \
+  -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart docs/media/demo.mp4
+"$FF" -v error -y -ss 29 -i docs/media/demo.mp4 -frames:v 1 $O/thumb.png
+$PY -c "
+from PIL import Image, ImageDraw
+im = Image.open('$O/thumb.png').convert('RGBA'); W, H = im.size
+ov = Image.new('RGBA', im.size, (0, 0, 0, 0)); d = ImageDraw.Draw(ov); cx, cy, r = W // 2, H // 2 - 40, 70
+d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(15, 26, 43, 200))
+d.polygon([(cx - 22, cy - 36), (cx - 22, cy + 36), (cx + 40, cy)], fill=(246, 244, 238, 255))
+Image.alpha_composite(im, ov).convert('RGB').resize((960, 540), Image.LANCZOS).save('docs/media/demo_thumb.jpg', quality=88)"
 echo "$(date '+%F %T') DONE -> $O/demo_4k.mp4"

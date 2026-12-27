@@ -15,10 +15,11 @@
 
 <p align="center">
   <a href="docs/media/demo.mp4"><img src="docs/media/demo_thumb.jpg" width="560"
-     alt="Project demo video: the roof-off house with people walking from the living room into the kitchen"></a>
-  <br><b>▶ <a href="docs/media/demo.mp4">Watch the 2-minute project demo</a></b>
-  (the world and its kitchen, the robots, the training loop, the results and the egocentric camera data, with captions).
-  A narrated 4K cut is made by <code>scripts/make_demo_4k.sh</code>; see <a href="#demos">Demos</a>.</p>
+     alt="Project demo video: the top-down map of the house, garden, front yard and street"></a>
+  <br><b>▶ <a href="docs/media/demo.mp4">Watch the 3-minute narrated project demo</a></b>
+  (the world and its kitchen, the robots, the training loop, the results and the egocentric camera data, with captions
+  and a voice-over spoken by <a href="https://huggingface.co/hexgrad/Kokoro-82M">Kokoro</a>).
+  It is the 4K cut from <code>scripts/make_demo_4k.sh</code> scaled to 720p; see <a href="#demos">Demos</a>.</p>
 
 Digital humans and humanoid robots share a 3D world built in Blender: a furnished house with a kitchen joined to
 the living room by an open door, its back garden, the front yard, and a street with moving cars, a zebra crossing
@@ -51,7 +52,7 @@ Click a title for the full-length MP4.
 The world clips are one 25 s rollout of `runs/world_robots_fwd/best.pt` seen from six cameras: 6 people, 8 cars and
 4 robots (an AgiBot X1, a Unitree H1 and the Figure 02 and Optimus stand-ins). Robots only walk forwards. No robot
 fell, and a robot touched a person in 18 of 500 steps.
-The [project demo](docs/media/demo.mp4) (about 2 min, captioned) strings these clips together with the top-down map,
+The [project demo](docs/media/demo.mp4) (about 3 min, captioned and narrated) strings these clips together with the top-down map,
 the self-improvement loop, the training results, two multi-view egocentric chopping episodes and a robot doing the same task.
 
 | [**Living room and kitchen**](docs/media/world_house.mp4) | [**Inside the kitchen**](docs/media/world_kitchen_inside.mp4) |
@@ -81,8 +82,8 @@ GPUs; `DEVICE=cpu scripts/make_demo_media.sh` renders on the CPU instead
 (about 5 h on a 20-thread Xeon, ~8 GB RAM), e.g. while the GPUs are busy training. To re-cut only the video from existing renders, run `scripts/make_demo_video.py`.
 
 **Narrated 4K demo.** `scripts/make_demo_4k.sh` re-renders the same rollouts at 3840×2160 and cuts a ~3 min video
-with a voice-over (`renders/demo4k/demo_4k.mp4`; too large for git, so publish it as a release asset or on a video
-site):
+with a voice-over (`renders/demo4k/demo_4k.mp4`, 400 MB: too large for git, so publish it as a release asset or on a
+video site). Its 720p copy is `docs/media/demo.mp4`:
 - the voice-over is spoken from `scripts/demo_narration.json` by `scripts/make_narration.py` with
   [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0, in its own venv `tools/tts_venv`; setup in the
   script's docstring). Each segment lasts as long as its line, and the frames rendered follow from that;
@@ -572,7 +573,7 @@ tools/blender/blender -b -P scripts/export_usd.py -- --scene world --out export/
   <img src="docs/media/ego_views.jpg" width="860" alt="Seven synchronized camera views of a woman chopping an apple: head, chest, both wrists and three scene cameras">
   <br><sub>Two episodes rendered in the house (`--scene house`), three moments each, all seven cameras. Every frame comes with both hands' 6-DoF poses, the grip
   state and every camera's intrinsics and pose. <a href="docs/media/ego_views.gif">Animated version</a> ·
-  all seven views as video in the <a href="docs/media/demo.mp4">project demo</a> (from 1:46)</sub>
+  all seven views as video in the <a href="docs/media/demo.mp4">project demo</a> (from 2:26)</sub>
 </p>
 
 A woman chops an apple on a cutting board in a procedurally built kitchen, and a body-worn camera rig films it:
